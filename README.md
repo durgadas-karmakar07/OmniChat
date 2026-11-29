@@ -25,14 +25,41 @@ A bring-your-own-key AI workspace. Connect your own API keys for OpenAI, Google 
 
 ```text
 OmniChat/
-├── backend/      # FastAPI application (coming soon)
-├── frontend/     # Next.js application (coming soon)
+├── backend/      # FastAPI application
+├── frontend/     # Next.js application
 ├── .env.example  # Configuration variable names, without real values
 └── README.md
 ```
 
 ## Getting started
 
-Setup instructions will be added once the backend and frontend are in place.
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 automatically if needed)
+- [Node.js](https://nodejs.org/) 20.9 or newer, with npm
+
+### Configuration
 
 Configuration variable names are listed in `.env.example`. Copy it to `.env` and fill in your own values. The `.env` file is ignored by Git and must never be committed.
+
+### Run the backend
+
+```bash
+cd backend
+uv sync
+uv run uvicorn app.main:app --reload
+```
+
+The API runs at http://localhost:8000, and the interactive API docs are at http://localhost:8000/docs.
+
+### Run the frontend
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The app runs at http://localhost:3000.
