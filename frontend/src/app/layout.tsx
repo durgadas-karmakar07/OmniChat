@@ -8,6 +8,8 @@ import "./globals.css";
 const anek = Anek_Devanagari({
   variable: "--font-anek",
   subsets: ["latin"],
+  // Lets headings use the wide form of the letters.
+  axes: ["wdth"],
 });
 
 const jetBrainsMono = JetBrains_Mono({

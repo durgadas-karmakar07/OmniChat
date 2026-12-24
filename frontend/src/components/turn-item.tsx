@@ -1,0 +1,99 @@
+"use client";
+
+import { useDeferredValue, type Ref } from "react";
+
+import { CopyButton } from "@/components/copy-button";
+import { Icon } from "@/components/icons";
+import { Markdown } from "@/components/markdown";
+import { ModelName } from "@/components/model-name";
+import { explainProblem } from "@/lib/api";
+import type { Turn } from "@/lib/chats";
+import { getProvider, type ProviderId } from "@/lib/providers";
+
+type TurnItemProps = {
+  turn: Turn;
+  /** Only the last answer of a chat can be asked for again. */
+  isLast: boolean;
+  onAskAgain: () => void;
+  onEditKey: (provider: ProviderId) => void;
+  onPickModel: () => void;
+  ref?: Ref<HTMLLIElement>;
+};
+
+/** The user's question on the right, and below it the answer on the left. */
+export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref }: TurnItemProps) {
+  const { question, model, status, usage, answeredBy, problem } = turn;
+  const provider = getProvider(model.provider);
+  // When text arrives faster than the page can draw it, this skips some of the steps.
+  const answer = useDeferredValue(turn.answer);
+
+  return (
+    <li ref={ref} className="turn">
+      <p className="question">
+        <span className="sr-only">You: </span>
+        {question}
+      </p>
+
+      <article className="answer" aria-busy={status === "writing"}>
+        <h2>
+          <ModelName model={model} />
+        </h2>
+
+        <div className="mt-2 space-y-4">
+          {answer && <Markdown text={answer} />}
+          {status === "writing" && !answer && <p className="text-muted motion-safe:animate-pulse">Thinking…</p>}
+          {status === "stopped" && <p className="text-muted">You stopped this answer.</p>}
+          {status === "cut_off" && (
+            <p className="text-muted">The answer reached its length limit. Ask {model.name} to continue for the rest.</p>
+          )}
+          {answeredBy && (
+            <p className="text-muted">
+              {model.name} declined this question, so {answeredBy} answered it.
+            </p>
+          )}
+          {problem && (
+            <div role="alert">
+              <p className={status === "failed" ? "text-danger" : undefined}>
+                {status === "refused"
+                  ? `${model.name} declined to answer this.`
+                  : explainProblem(problem.code, provider.name)}
+              </p>
+              {problem.details && (
+                <p className="mt-1 text-sm text-muted">
+                  {provider.name} says: {problem.details}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {status !== "writing" && (
+          <footer className="mt-3 -mb-1 -ml-2 flex flex-wrap items-center gap-x-1">
+            {turn.answer && <CopyButton getText={() => turn.answer} />}
+            {isLast && (
+              <button type="button" className="button-text" onClick={onAskAgain}>
+                <Icon name="retry" />
+                Try again
+              </button>
+            )}
+            {isLast && problem?.code === "invalid_key" && (
+              <button type="button" className="button-text" onClick={() => onEditKey(model.provider)}>
+                Change key
+              </button>
+            )}
+            {isLast && problem && problem.code !== "invalid_key" && (
+              <button type="button" className="button-text" onClick={onPickModel}>
+                Choose another model
+              </button>
+            )}
+            {usage && (
+              <p className="ml-auto pl-2 text-sm text-muted">
+                {usage.input.toLocaleString()} tokens read, {usage.output.toLocaleString()} written
+              </p>
+            )}
+          </footer>
+        )}
+      </article>
+    </li>
+  );
+}

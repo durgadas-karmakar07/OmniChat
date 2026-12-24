@@ -1,0 +1,14 @@
+# How Netlify builds and publishes the website.
+#
+# Only the frontend runs there. The backend is a Python server, which Netlify cannot run.
+
+[build]
+  # The website is not in the root of this repository. Without this line, Netlify publishes
+  # the repository's files as they are, and the site answers with "Page not found".
+  base = "frontend"
+  command = "npm run build"
+  # Inside the base folder.
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"

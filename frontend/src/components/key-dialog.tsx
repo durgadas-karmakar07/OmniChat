@@ -1,137 +1,142 @@
 "use client";
 
-import { useState, useSyncExternalStore, type RefObject, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 
-// sessionStorage belongs to one browser tab. The key survives a refresh and is
-// cleared when the tab is closed. It is never written anywhere else.
-const STORAGE_KEY = "omnichat.groq-key";
-
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function storeKey(key: string | null) {
-  if (key) sessionStorage.setItem(STORAGE_KEY, key);
-  else sessionStorage.removeItem(STORAGE_KEY);
-  listeners.forEach((listener) => listener());
-}
-
-/**
- * The saved Groq key, or null when there is none.
- *
- * It is undefined while the page loads, because the server that prepares the
- * first HTML cannot see what is stored in the browser.
- */
-export function useGroqKey(): string | null | undefined {
-  return useSyncExternalStore(
-    subscribe,
-    () => sessionStorage.getItem(STORAGE_KEY),
-    () => undefined,
-  );
-}
-
-/** Shows which key is in use, without revealing it. Click to change it. */
-export function KeyTag({ apiKey, onClick }: { apiKey: string | null; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      className="key-tag"
-      title={apiKey ? "Change your Groq key" : undefined}
-      onClick={onClick}
-    >
-      {apiKey ? `Groq ••••${apiKey.slice(-4)}` : "Add your Groq key"}
-    </button>
-  );
-}
+import { ApiError, explainProblem } from "@/lib/api";
+import { connectKey, removeKey, useKeys } from "@/lib/keys";
+import { getProvider, PROVIDERS, recognizeKey, type ProviderId } from "@/lib/providers";
 
 type KeyDialogProps = {
-  dialogRef: RefObject<HTMLDialogElement | null>;
-  onSaved: () => void;
+  /** The company to start with, if the user already chose one. */
+  initialProvider?: ProviderId;
+  /** Called however the dialog is closed. */
+  onClose: () => void;
 };
 
-/** Asks for a Groq key. Open it with dialogRef.current.showModal(). */
-export function KeyDialog({ dialogRef, onSaved }: KeyDialogProps) {
-  const savedKey = useGroqKey();
+/** Takes a key from any company, checks that it works and saves it for this tab. */
+export function KeyDialog({ initialProvider, onClose }: KeyDialogProps) {
+  const keys = useKeys();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [value, setValue] = useState("");
-  const [problem, setProblem] = useState("");
+  const [picked, setPicked] = useState(initialProvider);
+  const [isChecking, setIsChecking] = useState(false);
+  const [problem, setProblem] = useState<{ text: string; details?: string }>();
 
-  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+  useEffect(() => {
+    dialogRef.current?.showModal();
+  }, []);
+
+  const key = value.trim();
+  // A key that names its own company wins, so it can never be sent to another one.
+  const recognized = recognizeKey(key);
+  const providerId = recognized?.id ?? picked;
+  const provider = providerId && getProvider(providerId);
+  const savedKey = providerId && keys?.[providerId];
+
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const key = value.trim();
 
     // The key travels in a request header, which only allows plain characters.
     // Checking here turns a bad paste into a clear message.
     if (!/^[\x21-\x7e]{20,}$/.test(key)) {
-      setProblem("This doesn't look like a full API key. Copy it from Groq again and paste all of it.");
+      setProblem({ text: "This doesn't look like a full API key. Copy it again and paste all of it." });
+      return;
+    }
+    if (!provider) {
+      setProblem({ text: "Choose the company that this key is from." });
       return;
     }
 
-    storeKey(key);
-    dialogRef.current?.close();
-    onSaved();
+    setIsChecking(true);
+    setProblem(undefined);
+    try {
+      await connectKey(provider.id, key);
+      dialogRef.current?.close();
+    } catch (error) {
+      const { code, details } = error instanceof ApiError ? error : new ApiError("interrupted");
+      setProblem({ text: explainProblem(code, provider.name), details });
+      setIsChecking(false);
+    }
   }
 
   function handleRemove() {
-    storeKey(null);
+    if (providerId) removeKey(providerId);
     dialogRef.current?.close();
   }
 
-  // Runs however the dialog is closed, so a typed key never stays in the form.
-  function handleClose() {
-    setValue("");
-    setProblem("");
-  }
-
   return (
-    <dialog
-      ref={dialogRef}
-      onClose={handleClose}
-      aria-labelledby="key-dialog-title"
-      className="m-auto w-[min(30rem,calc(100%-2rem))] rounded-2xl bg-paper p-6 text-ink backdrop:bg-backdrop sm:p-8"
-    >
+    <dialog ref={dialogRef} onClose={onClose} aria-labelledby="key-dialog-title" className="dialog w-[min(34rem,calc(100%-2rem))] p-6 sm:p-8">
       <form onSubmit={handleSubmit}>
         <h2 id="key-dialog-title" className="text-2xl leading-tight font-bold">
-          {savedKey ? "Change your Groq key" : "Add your Groq key"}
+          {savedKey ? `Change your ${provider?.name} key` : "Add an API key"}
         </h2>
         <p className="mt-2 text-muted">
-          The key stays in this browser tab and is cleared when you close it. Each message carries it
-          to Groq through the OmniChat server, which never saves it.
+          The key stays in this browser tab and is cleared when you close it. The OmniChat server passes it on
+          with each message and never saves it.
         </p>
 
-        <label htmlFor="groq-key" className="mt-6 block font-semibold">
+        <label htmlFor="api-key" className="mt-6 block font-semibold">
           API key
         </label>
         <input
-          id="groq-key"
+          id="api-key"
           type="password"
           autoComplete="off"
-          placeholder="gsk_…"
+          autoFocus
+          placeholder="Paste a key"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
-          aria-invalid={problem !== ""}
-          aria-describedby="groq-key-problem"
-          className="mt-2 w-full rounded-lg border border-line bg-field px-3 py-2.5 placeholder:text-muted"
+          onChange={(event) => {
+            setValue(event.target.value);
+            setProblem(undefined);
+          }}
+          aria-invalid={problem !== undefined}
+          aria-describedby="key-problem"
+          className="field mt-2 w-full"
         />
-        <p id="groq-key-problem" role="alert" className="mt-2 text-danger empty:hidden">
-          {problem}
-        </p>
-        <a
-          href="https://console.groq.com/keys"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-3 inline-block underline underline-offset-4"
-        >
-          Get a key from Groq
-        </a>
+
+        <fieldset className="mt-6">
+          <legend className="font-semibold">Company</legend>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {PROVIDERS.map(({ id, name }) => (
+              <label key={id} className="choice">
+                <input
+                  type="radio"
+                  name="company"
+                  className="sr-only"
+                  checked={providerId === id}
+                  disabled={recognized !== undefined && recognized.id !== id}
+                  onChange={() => {
+                    setPicked(id);
+                    setProblem(undefined);
+                  }}
+                />
+                {name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {provider && (
+          <div className="mt-3">
+            <p className="text-muted">{provider.about}</p>
+            <a href={provider.keysUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+              Get a key from {provider.name}
+            </a>
+          </div>
+        )}
+
+        <div id="key-problem" role="alert" className="mt-4 empty:hidden">
+          {problem && <p className="text-danger">{problem.text}</p>}
+          {problem?.details && (
+            <p className="mt-1 text-sm wrap-anywhere text-muted">
+              {provider?.name} says: {problem.details}
+            </p>
+          )}
+        </div>
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <button type="submit" className="button-primary">
-            Save key
+          <button type="submit" className="button-primary" disabled={isChecking}>
+            {isChecking ? "Checking…" : "Connect"}
           </button>
           <button type="button" className="button-quiet" onClick={() => dialogRef.current?.close()}>
             Cancel

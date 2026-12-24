@@ -1,54 +1,44 @@
-/** Talks to the backend's streaming chat endpoint. */
+/** Reads an answer from the backend while it is being written. */
 
-const API_URL = "http://localhost:8000";
+import { ApiError, callApi } from "@/lib/api";
+import type { ProviderId } from "@/lib/providers";
 
 export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
 };
 
-type TokenEvent = { type: "token"; text: string };
-type UsageEvent = { type: "usage"; input: number; output: number };
-type ServerEvent = TokenEvent | UsageEvent | { type: "error"; code: string } | { type: "done" };
-
-/** A request that failed. The code says why, so the screen can explain it. */
-export class ChatError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-    this.name = "ChatError";
-  }
-}
+export type AnswerEvent =
+  | { type: "token"; text: string }
+  | { type: "usage"; input: number; output: number }
+  | {
+      type: "done";
+      reason: "finished" | "cut_off" | "refused";
+      /** The company's explanation, when it refused and gave one. */
+      message: string;
+      /** The model that took over from the chosen one, if any. */
+      answered_by: string | null;
+    };
 
 /**
  * Ask a question and report the answer piece by piece.
  *
- * Resolves when the answer is complete. Throws a ChatError when it fails.
+ * Resolves after the "done" event. Throws an ApiError when the answer fails.
  */
 export async function streamChat(
-  body: { model: string; messages: ChatMessage[] },
-  apiKey: string,
-  onEvent: (event: TokenEvent | UsageEvent) => void,
+  body: { provider: ProviderId; model: string; messages: ChatMessage[] },
+  key: string,
+  onEvent: (event: AnswerEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}/api/chat/stream`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Provider-Key": apiKey },
-      body: JSON.stringify(body),
-      signal,
-    });
-  } catch {
-    // fetch fails only when no reply came back, for example when the backend is not running.
-    throw new ChatError("server_unreachable");
-  }
+  const response = await callApi("/api/chat/stream", key, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
 
-  if (!response.ok || !response.body) {
-    const problem = await response.json().catch(() => null);
-    throw new ChatError(problem?.detail?.code ?? "provider_error");
-  }
-
-  const reader = response.body.getReader();
+  const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
 
@@ -64,14 +54,16 @@ export async function streamChat(
 
     for (const piece of pieces) {
       if (!piece.startsWith("data: ")) continue;
-      const event: ServerEvent = JSON.parse(piece.slice("data: ".length));
+      const event: AnswerEvent | { type: "error"; code: string; message: string } = JSON.parse(
+        piece.slice("data: ".length),
+      );
 
-      if (event.type === "done") return;
-      if (event.type === "error") throw new ChatError(event.code);
+      if (event.type === "error") throw new ApiError(event.code, event.message);
       onEvent(event);
+      if (event.type === "done") return;
     }
   }
 
   // The connection closed without a "done" event, so the answer is incomplete.
-  throw new ChatError("interrupted");
+  throw new ApiError("interrupted");
 }

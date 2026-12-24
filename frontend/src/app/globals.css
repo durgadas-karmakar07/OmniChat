@@ -1,23 +1,32 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------
- * Colors: the green baize and brass of a hotel key cabinet.
- * Brass is only used for the key tag.
+ * Colors: a library's reading room. Deep green, pale paper, and
+ * brass, which is only used for key tags and the globe's mount.
  * ------------------------------------------------------------ */
 
 :root {
   color-scheme: light dark;
 
-  --band: #d5e3da;
-  --paper: #fbfdfb;
-  --field: #ffffff;
+  --paper: #eff6f2;
+  --sheet: #ffffff;
   --ink: #12332a;
   --muted: #4a675c;
   --line: #759383;
+  --hairline: #d2e0d8;
   --danger: #a5301c;
   --backdrop: rgb(10 36 28 / 0.55);
 
+  --side: #12332a;
+  --side-ink: #e6f0ea;
+  --side-muted: #a3bdb1;
+  --side-raised: #1f4a3d;
+
+  --bubble: #1c4f40;
+  --bubble-ink: #f3f9f5;
+
   --brass: #d3a243;
+  --brass-line: #a1741c;
   --brass-ink: #2b1e04;
 
   --code: #ebf2ed;
@@ -30,19 +39,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --band: #1b4337;
-    --paper: #0f2a22;
-    --field: #0a211a;
+    --paper: #0f2820;
+    --sheet: #17362c;
     --ink: #e6f0ea;
     --muted: #a3bdb1;
-    --line: #527d6b;
+    --line: #5d8a77;
+    --hairline: #2a4d40;
     --danger: #ffa48f;
     --backdrop: rgb(4 15 11 / 0.7);
 
+    --side: #091a14;
+    --side-raised: #1a3b30;
+
+    --bubble: #246550;
+
     --brass: #dcae54;
+    --brass-line: #b98d38;
     --brass-ink: #241a05;
 
-    --code: #0a211a;
+    --code: #0d241c;
     --code-comment: #8aa89a;
     --code-keyword: #74d6b8;
     --code-string: #e8c274;
@@ -52,20 +67,25 @@
 }
 
 @theme inline {
-  --color-band: var(--band);
   --color-paper: var(--paper);
-  --color-field: var(--field);
+  --color-sheet: var(--sheet);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
+  --color-hairline: var(--hairline);
   --color-danger: var(--danger);
-  --color-backdrop: var(--backdrop);
+  --color-side-muted: var(--side-muted);
   --font-sans: var(--font-anek), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), monospace;
 }
 
 @layer base {
+  * {
+    scrollbar-width: thin;
+  }
+
   body {
+    scrollbar-color: var(--line) transparent;
     background: var(--paper);
     color: var(--ink);
     font-family: var(--font-sans);
@@ -73,53 +93,160 @@
     line-height: 1.6;
   }
 
-  button,
-  select {
+  button {
     cursor: pointer;
   }
 
+  button:disabled {
+    cursor: default;
+  }
+
   :focus-visible {
-    outline: 2px solid var(--ink);
+    outline: 2px solid currentColor;
     outline-offset: 2px;
   }
 }
 
 @layer components {
   /* ------------------------------------------------------------
-   * Layout: one vertical line runs down the page. The band on its
-   * left says who is speaking, the right side says what they said.
-   * Every part of the page is a .row, so the line stays straight.
-   * On a phone there is no room for the band, so it moves on top.
+   * Page: the sidebar, and next to it the chat above the composer
    * ------------------------------------------------------------ */
 
-  .page {
+  .sidebar {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
+    width: 17rem;
     height: 100dvh;
+    padding: 1rem 0.75rem;
+    overflow-y: auto;
+    scrollbar-color: var(--side-muted) transparent;
+    background: var(--side);
+    color: var(--side-ink);
+  }
+
+  /* A phone has no room for it, so there it is a popover that a button opens. */
+  @media (width < 48rem) {
+    .sidebar {
+      inset: 0 auto 0 0;
+      width: min(19rem, 85vw);
+      transition:
+        translate 0.25s ease-out,
+        overlay 0.25s allow-discrete,
+        display 0.25s allow-discrete;
+    }
+
+    .sidebar:not(:popover-open) {
+      display: none;
+      translate: -100%;
+    }
+
+    @starting-style {
+      .sidebar:popover-open {
+        translate: -100%;
+      }
+    }
+
+    .sidebar::backdrop {
+      background: var(--backdrop);
+    }
+  }
+
+  @media (width >= 48rem) {
+    .sidebar {
+      position: static;
+    }
+  }
+
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    min-height: 2.5rem;
+    border-radius: 0.625rem;
+    padding-inline: 0.6rem;
+    text-align: left;
+  }
+
+  .sidebar-item:is(:hover, [aria-current]) {
+    background: var(--side-raised);
   }
 
   .scroller {
     flex: 1;
     overflow-y: auto;
-    scrollbar-color: var(--line) transparent;
+    /* Text fades out just above the composer instead of being cut off. */
+    mask-image: linear-gradient(to top, transparent, black 1.25rem);
     /* Lets .turn measure itself against the visible height with cqh. */
     container-type: size;
   }
 
-  .row {
-    padding-inline: 1.25rem;
+  /* Room for the scrollbar on both sides keeps the chat in line with the composer below. */
+  .scroller:has(> .column) {
+    scrollbar-gutter: stable both-edges;
   }
 
-  .aside {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: 0.75rem;
-    line-height: 1.4;
+  .column {
+    width: 100%;
+    max-width: 52rem;
+    margin-inline: auto;
+    padding-inline: 1rem;
   }
+
+  .composer {
+    border: 1px solid var(--line);
+    border-radius: 1.25rem;
+    background: var(--sheet);
+    padding: 0.6rem;
+  }
+
+  .composer:focus-within {
+    border-color: var(--ink);
+  }
+
+  .welcome {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 100cqh;
+    max-width: 34rem;
+    padding: 1.5rem 1.25rem;
+  }
+
+  /*
+   * On a wide page the globe is at the right and the text takes the room beside it.
+   * These numbers belong to placeGlobe() in globe.tsx: change them together. It starts
+   * at 1000 pixels there, and here a little earlier, as a scrollbar can take some width.
+   */
+  @container (width >= 980px) {
+    .welcome {
+      justify-content: center;
+      max-width: min(94cqw - 2.1 * min(26cqw, 41dvh), 42rem);
+      margin-left: 3cqw;
+      padding-right: 0.5rem;
+    }
+  }
+
+  .wordmark,
+  .display {
+    font-stretch: 115%;
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+  }
+
+  .display {
+    font-size: clamp(2.5rem, min(6.5cqw, 10.5cqh), 5.5rem);
+    text-wrap: balance;
+  }
+
+  /* ------------------------------------------------------------
+   * Chat: questions on the right, answers on the left
+   * ------------------------------------------------------------ */
 
   .turn {
-    padding-block: 1.5rem;
+    padding-block: 1rem;
   }
 
   /* Leaves room below a new question, so it can sit at the top of the screen. */
@@ -127,50 +254,73 @@
     min-height: 100cqh;
   }
 
+  .question {
+    width: fit-content;
+    max-width: 85%;
+    margin-left: auto;
+    border-radius: 1.4rem 1.4rem 0.3rem 1.4rem;
+    background: var(--bubble);
+    color: var(--bubble-ink);
+    padding: 0.8rem 1.15rem 0.6rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .answer {
+    margin-top: 1rem;
+    border: 1px solid var(--hairline);
+    border-radius: 0.3rem 1.4rem 1.4rem 1.4rem;
+    background: var(--sheet);
+    padding: 0.9rem 1.25rem;
+  }
+
   @media (width >= 48rem) {
-    .page {
-      --band-width: max(13rem, calc(50vw - 23rem));
-      background: linear-gradient(to right, var(--band) var(--band-width), var(--paper) var(--band-width));
-    }
-
-    .row {
-      display: grid;
-      grid-template-columns: var(--band-width) minmax(0, 46rem);
-      padding-inline: 0;
-    }
-
-    .aside {
-      flex-direction: column;
-      align-items: flex-end;
-      padding-inline: 1.5rem;
-      text-align: right;
-    }
-
-    .content {
-      grid-column: 2;
-      padding-inline: 2rem;
+    .answer {
+      margin-right: 3rem;
     }
   }
 
   /* ------------------------------------------------------------
-   * Buttons
+   * Controls
    * ------------------------------------------------------------ */
+
+  /*
+   * Anek keeps room below its letters for Hindi vowel signs, so English text
+   * sits too high in a button. This brings it back to the middle.
+   */
+  :is(.button-primary, .button-quiet, .button-text, .sidebar-item, .option, .choice) {
+    padding-top: 0.28em;
+
+    & > svg {
+      translate: 0 -0.14em;
+    }
+  }
+
+  .button-primary,
+  .button-quiet,
+  .button-text,
+  .button-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    border-radius: 0.75rem;
+  }
 
   .button-primary,
   .button-quiet {
-    min-height: 2.5rem;
-    border-radius: 0.625rem;
     padding-inline: 1.1rem;
     font-weight: 600;
   }
 
   .button-primary {
     background: var(--ink);
-    color: var(--paper);
+    color: var(--sheet);
   }
 
   .button-primary:disabled {
-    cursor: default;
     opacity: 0.45;
   }
 
@@ -182,14 +332,106 @@
     border-color: currentColor;
   }
 
+  .button-text {
+    padding-inline: 0.6rem;
+  }
+
+  .button-icon {
+    min-width: 2.5rem;
+  }
+
+  :is(.button-text, .button-icon):not(:disabled):hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  .field {
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--paper);
+    padding: 0.6rem 0.85rem;
+  }
+
+  .field::placeholder {
+    color: var(--muted);
+  }
+
+  .choice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    cursor: pointer;
+  }
+
+  .choice:hover {
+    border-color: currentColor;
+  }
+
+  .choice:has(:checked) {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--sheet);
+    font-weight: 600;
+  }
+
+  .choice:has(:disabled) {
+    cursor: default;
+    border-color: var(--hairline);
+    color: var(--muted);
+  }
+
+  .choice:has(:focus-visible) {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  /* It hangs from the top, so it stays in place when a message makes it taller. */
+  .dialog {
+    margin: 9dvh auto auto;
+    border-radius: 1.25rem;
+    background: var(--sheet);
+    color: var(--ink);
+  }
+
+  .dialog::backdrop {
+    background: var(--backdrop);
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.5rem;
+    border-radius: 0.625rem;
+    padding-inline: 0.75rem;
+    cursor: pointer;
+    /* There can be hundreds. The browser skips those that are scrolled out of view. */
+    content-visibility: auto;
+    contain-intrinsic-height: auto 2.5rem;
+  }
+
+  .option:is(:hover, [data-active]) {
+    background: var(--code);
+  }
+
+  .option[data-active] {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
+
   /* A brass key tag with a punched hole. Its size follows the font size. */
   .key-tag {
+    --hole: var(--sheet);
     position: relative;
-    /* 1.2em is half the height, which makes the left end fully round. */
+    border: 1.5px solid var(--brass);
+    /* 1.2em is about half the height, which makes the left end fully round. */
     border-radius: 1.2em 0.6em 0.6em 1.2em;
     background: var(--brass);
     color: var(--brass-ink);
-    padding: 0.5em 1.1em 0.5em 2.5em;
+    padding: 0.54em 1em 0.26em 2.35em;
     font-weight: 600;
     line-height: 1.4;
   }
@@ -198,12 +440,36 @@
     content: "";
     position: absolute;
     top: 50%;
-    left: 0.95em;
+    left: 0.85em;
     width: 0.75em;
     height: 0.75em;
     translate: 0 -50%;
     border-radius: 50%;
+    background: var(--hole);
+  }
+
+  .sidebar .key-tag {
+    --hole: var(--side);
+    font-size: 0.9375rem;
+  }
+
+  .welcome .key-tag {
+    --hole: var(--paper);
+  }
+
+  .key-tag-empty {
+    border-color: var(--brass-line);
     background: var(--paper);
+    color: var(--ink);
+  }
+
+  .key-tag-empty::before {
+    border: 1.5px solid var(--brass-line);
+  }
+
+  .key-tag-empty:hover {
+    background: var(--brass);
+    color: var(--brass-ink);
   }
 
   /* ------------------------------------------------------------
@@ -301,11 +567,17 @@
     font-variant-ligatures: none;
   }
 
-  .markdown pre {
-    overflow-x: auto;
+  .code-block {
     border-radius: 0.75rem;
     background: var(--code);
-    padding: 1rem 1.15rem;
+    padding: 0.25rem 0.5rem 0.25rem 1.15rem;
+    font-size: 0.9375rem;
+  }
+
+  .markdown pre {
+    overflow-x: auto;
+    padding: 0.1rem 0 0.75rem;
+    font-size: 1.0625rem;
     line-height: 1.55;
   }
 
