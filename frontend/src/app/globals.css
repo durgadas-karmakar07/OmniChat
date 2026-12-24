@@ -1,26 +1,352 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ------------------------------------------------------------
+ * Colors: the green baize and brass of a hotel key cabinet.
+ * Brass is only used for the key tag.
+ * ------------------------------------------------------------ */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root {
+  color-scheme: light dark;
+
+  --band: #d5e3da;
+  --paper: #fbfdfb;
+  --field: #ffffff;
+  --ink: #12332a;
+  --muted: #4a675c;
+  --line: #759383;
+  --danger: #a5301c;
+  --backdrop: rgb(10 36 28 / 0.55);
+
+  --brass: #d3a243;
+  --brass-ink: #2b1e04;
+
+  --code: #ebf2ed;
+  --code-comment: #54705f;
+  --code-keyword: #0b6b57;
+  --code-string: #7d5200;
+  --code-value: #a5301c;
+  --code-name: #1f4fa3;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --band: #1b4337;
+    --paper: #0f2a22;
+    --field: #0a211a;
+    --ink: #e6f0ea;
+    --muted: #a3bdb1;
+    --line: #527d6b;
+    --danger: #ffa48f;
+    --backdrop: rgb(4 15 11 / 0.7);
+
+    --brass: #dcae54;
+    --brass-ink: #241a05;
+
+    --code: #0a211a;
+    --code-comment: #8aa89a;
+    --code-keyword: #74d6b8;
+    --code-string: #e8c274;
+    --code-value: #ffa48f;
+    --code-name: #9cc4f7;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-band: var(--band);
+  --color-paper: var(--paper);
+  --color-field: var(--field);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-danger: var(--danger);
+  --color-backdrop: var(--backdrop);
+  --font-sans: var(--font-anek), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), monospace;
+}
+
+@layer base {
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+  }
+
+  button,
+  select {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* ------------------------------------------------------------
+   * Layout: one vertical line runs down the page. The band on its
+   * left says who is speaking, the right side says what they said.
+   * Every part of the page is a .row, so the line stays straight.
+   * On a phone there is no room for the band, so it moves on top.
+   * ------------------------------------------------------------ */
+
+  .page {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
+  .scroller {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-color: var(--line) transparent;
+    /* Lets .turn measure itself against the visible height with cqh. */
+    container-type: size;
+  }
+
+  .row {
+    padding-inline: 1.25rem;
+  }
+
+  .aside {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.75rem;
+    line-height: 1.4;
+  }
+
+  .turn {
+    padding-block: 1.5rem;
+  }
+
+  /* Leaves room below a new question, so it can sit at the top of the screen. */
+  .turn:last-child {
+    min-height: 100cqh;
+  }
+
+  @media (width >= 48rem) {
+    .page {
+      --band-width: max(13rem, calc(50vw - 23rem));
+      background: linear-gradient(to right, var(--band) var(--band-width), var(--paper) var(--band-width));
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: var(--band-width) minmax(0, 46rem);
+      padding-inline: 0;
+    }
+
+    .aside {
+      flex-direction: column;
+      align-items: flex-end;
+      padding-inline: 1.5rem;
+      text-align: right;
+    }
+
+    .content {
+      grid-column: 2;
+      padding-inline: 2rem;
+    }
+  }
+
+  /* ------------------------------------------------------------
+   * Buttons
+   * ------------------------------------------------------------ */
+
+  .button-primary,
+  .button-quiet {
+    min-height: 2.5rem;
+    border-radius: 0.625rem;
+    padding-inline: 1.1rem;
+    font-weight: 600;
+  }
+
+  .button-primary {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  .button-primary:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  .button-quiet {
+    border: 1px solid var(--line);
+  }
+
+  .button-quiet:hover {
+    border-color: currentColor;
+  }
+
+  /* A brass key tag with a punched hole. Its size follows the font size. */
+  .key-tag {
+    position: relative;
+    /* 1.2em is half the height, which makes the left end fully round. */
+    border-radius: 1.2em 0.6em 0.6em 1.2em;
+    background: var(--brass);
+    color: var(--brass-ink);
+    padding: 0.5em 1.1em 0.5em 2.5em;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .key-tag::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0.95em;
+    width: 0.75em;
+    height: 0.75em;
+    translate: 0 -50%;
+    border-radius: 50%;
+    background: var(--paper);
+  }
+
+  /* ------------------------------------------------------------
+   * Answers: styles for the HTML that Markdown turns into
+   * ------------------------------------------------------------ */
+
+  .markdown {
+    overflow-wrap: anywhere;
+  }
+
+  .markdown > * + * {
+    margin-top: 1rem;
+  }
+
+  .markdown :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 1.75rem;
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .markdown h1 {
+    font-size: 1.5rem;
+  }
+
+  .markdown h2 {
+    font-size: 1.3rem;
+  }
+
+  .markdown > :first-child {
+    margin-top: 0;
+  }
+
+  .markdown :is(ul, ol) {
+    padding-left: 1.5rem;
+  }
+
+  .markdown ul {
+    list-style: disc;
+  }
+
+  .markdown ol {
+    list-style: decimal;
+  }
+
+  .markdown li + li,
+  .markdown li > * + * {
+    margin-top: 0.4rem;
+  }
+
+  .markdown li::marker {
+    color: var(--muted);
+  }
+
+  .markdown a {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .markdown strong {
+    font-weight: 700;
+  }
+
+  .markdown blockquote {
+    border-left: 3px solid var(--line);
+    padding-left: 1rem;
+    color: var(--muted);
+  }
+
+  .markdown hr {
+    border-top: 1px solid var(--line);
+  }
+
+  .markdown table {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: normal;
+  }
+
+  .markdown :is(th, td) {
+    border-bottom: 1px solid var(--line);
+    padding: 0.4rem 1.25rem 0.4rem 0;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .markdown code {
+    border-radius: 0.3rem;
+    background: var(--code);
+    padding: 0.1em 0.35em;
+    font-size: 0.875em;
+    /* Show the characters that were typed: "->" must not turn into an arrow. */
+    font-variant-ligatures: none;
+  }
+
+  .markdown pre {
+    overflow-x: auto;
+    border-radius: 0.75rem;
+    background: var(--code);
+    padding: 1rem 1.15rem;
+    line-height: 1.55;
+  }
+
+  .markdown pre code {
+    background: none;
+    padding: 0;
+  }
+
+  /* Code colors. rehype-highlight adds these class names. */
+  .hljs-comment,
+  .hljs-quote {
+    color: var(--code-comment);
+  }
+
+  .hljs-keyword,
+  .hljs-selector-tag,
+  .hljs-built_in,
+  .hljs-tag,
+  .hljs-name {
+    color: var(--code-keyword);
+  }
+
+  .hljs-string,
+  .hljs-regexp,
+  .hljs-addition,
+  .hljs-attribute {
+    color: var(--code-string);
+  }
+
+  .hljs-number,
+  .hljs-literal,
+  .hljs-symbol,
+  .hljs-deletion {
+    color: var(--code-value);
+  }
+
+  .hljs-title,
+  .hljs-type,
+  .hljs-attr,
+  .hljs-selector-class,
+  .hljs-selector-id {
+    color: var(--code-name);
+  }
 }
