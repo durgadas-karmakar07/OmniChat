@@ -44,8 +44,8 @@ function placeGlobe(width: number, height: number, quiet: boolean) {
     return { x: width * 0.7, y: height * 0.3, radius, strength: 0.3, pinAngle: 40 };
   }
   // At the right, with room for the brass arm, and clear of the welcome text.
-  const radius = Math.min(width * 0.26, height * 0.41);
-  return { x: width * 0.97 - radius * 1.1, y: height * 0.46, radius, strength: quiet ? 0.45 : 1, pinAngle: 8 };
+  const radius = Math.min(width * 0.25, height * 0.385);
+  return { x: width * 0.97 - radius * 1.1, y: height * 0.42, radius, strength: quiet ? 0.45 : 1, pinAngle: 8 };
 }
 
 /** Move a value towards its goal, quickly at first and then ever more slowly. */

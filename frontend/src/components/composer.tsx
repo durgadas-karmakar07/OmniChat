@@ -34,7 +34,7 @@ export function Composer(props: ComposerProps) {
   }
 
   return (
-    <div className="column pb-4">
+    <div className="column">
       <div className="composer">
         <textarea
           ref={messageBoxRef}
@@ -44,7 +44,7 @@ export function Composer(props: ComposerProps) {
           value={draft}
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={handleKeyDown}
-          className="field-sizing-content max-h-[40dvh] min-h-10 w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-muted"
+          className="field-sizing-content min-h-10 w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-muted"
         />
 
         <div className="flex items-center gap-3">
@@ -77,6 +77,7 @@ export function Composer(props: ComposerProps) {
           )}
         </div>
       </div>
+      <p className="footnote">AI can make mistakes. Check important facts.</p>
     </div>
   );
 }
