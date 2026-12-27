@@ -26,9 +26,10 @@ async def chat_stream(
     x_provider_key: Annotated[str, Header(min_length=1)],
 ) -> StreamingResponse:
     """Stream an answer from the chosen provider as Server-Sent Events."""
+    adapter = await get_adapter(request.provider)
     # This waits until the provider accepts the question, so an error such as an
     # invalid key can still be sent with a proper HTTP status code.
-    chunks = await get_adapter(request.provider).stream(
+    chunks = await adapter.stream(
         model=request.model,
         messages=[message.model_dump() for message in request.messages],
         api_key=x_provider_key,
