@@ -4,7 +4,7 @@ import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.api.chat import router as chat_router
 from app.api.models import router as models_router
@@ -43,6 +43,12 @@ async def provider_error_handler(_request: Request, error: ProviderError) -> JSO
         status_code=statuses.get(error.code, 502),
         content={"detail": {"code": error.code, "message": error.message}},
     )
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> RedirectResponse:
+    """Show the API docs to someone who opens the address of the API in a browser."""
+    return RedirectResponse("/docs")
 
 
 @app.get("/health", tags=["health"])

@@ -73,15 +73,25 @@ The app runs at http://localhost:3000.
 
 ## Deployment
 
-The two applications are deployed separately.
+The two applications are deployed separately: the website on [Netlify](https://www.netlify.com/) and the API on [Vercel](https://vercel.com/). Both have a free plan. Once they are set up, they update themselves when you push to `main`.
 
 ### Frontend
 
-Connect the repository to a [Netlify](https://www.netlify.com/) project. Every push to `main` then builds and publishes the website. The build settings are in `netlify.toml`, so none have to be entered on Netlify's website.
+Import the repository into a Netlify project. There is nothing to fill in, because the settings are in `netlify.toml`. Netlify builds a new version whenever `frontend/` or `netlify.toml` changes. Its Free plan covers about 20 new versions a month, and pauses the website when they are used up.
+
+The build turns the website into plain files, so another host for static websites works too, if it is set up with the same headers and the same `NEXT_PUBLIC_API_URL`.
 
 ### Backend
 
-Netlify cannot run a Python server, so the API needs another host. From the `backend` folder, the start command is:
+Import the same repository into a Vercel project:
+
+1. Set **Root Directory** to `backend`. Vercel then recognizes the FastAPI application.
+2. Add the environment variable `ALLOWED_ORIGINS`. Its value is the address of the website, for example `https://omnichat.example.com`.
+3. Deploy. The address of the API is then listed under **Settings > Domains**, in the form `https://<project>.vercel.app`. Opening it shows the API docs. Don't use the longer address of a single deployment, because it asks visitors to log in to Vercel.
+
+`backend/vercel.json` runs the API in Mumbai. Change the [region](https://vercel.com/docs/regions) to one near your users.
+
+On Vercel, an answer can take five minutes at most. Vercel also doesn't tell a Python server when a visitor presses **Stop**, so the provider still finishes that answer and charges for it. A host that runs the API as an ordinary server has neither limit. The start command there is:
 
 ```bash
 uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT
@@ -89,9 +99,6 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT
 
 ### Connect the two
 
-| Variable | Where to set it | Value |
-| --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | Netlify | The address of the API, for example `https://api.example.com` |
-| `ALLOWED_ORIGINS` | The host of the API | The address of the website, for example `https://omnichat.example.com` |
+In `netlify.toml`, set `NEXT_PUBLIC_API_URL` to the address of the API, and add the same address to `connect-src`. Until then, the website opens but tells visitors that it is not connected to a server.
 
-`NEXT_PUBLIC_API_URL` becomes part of the website when it is built, so publish the website again after changing it. Until it is set, the website opens but tells visitors that it is not connected to a server.
+Copy the address from Vercel instead of typing it, because visitors' keys are sent there. For the same reason, take it out of `netlify.toml` before you delete or rename the Vercel project: someone else could then get that address.
