@@ -73,7 +73,7 @@ The app runs at http://localhost:3000.
 
 ## Deployment
 
-The two applications are deployed separately: the website on [Netlify](https://www.netlify.com/) and the API on [Vercel](https://vercel.com/). Both have a free plan. Once they are set up, they update themselves when you push to `main`.
+The two applications are deployed separately: the website on [Netlify](https://www.netlify.com/) and the API on [Render](https://render.com/). Both have a free plan. Once they are set up, they update themselves when you push to `main`.
 
 ### Frontend
 
@@ -83,22 +83,24 @@ The build turns the website into plain files, so another host for static website
 
 ### Backend
 
-Import the same repository into a Vercel project:
+Create a web service on Render from the same repository, in the region nearest to your users:
 
-1. Set **Root Directory** to `backend`. Vercel then recognizes the FastAPI application.
-2. Add the environment variable `ALLOWED_ORIGINS`. Its value is the address of the website, for example `https://omnichat.example.com`.
-3. Deploy. The address of the API is then listed under **Settings > Domains**, in the form `https://<project>.vercel.app`. Opening it shows the API docs. Don't use the longer address of a single deployment, because it asks visitors to log in to Vercel.
+| Setting | Value |
+| --- | --- |
+| Root Directory | `backend` |
+| Build Command | `uv sync --locked --no-dev` |
+| Start Command | `uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| Health Check Path | `/health` |
+| Environment variable `ALLOWED_ORIGINS` | The address of the website, for example `https://omnichat.example.com` |
 
-`backend/vercel.json` runs the API in Mumbai. Change the [region](https://vercel.com/docs/regions) to one near your users.
+The address of the API is then shown on the page of the service, in the form `https://<service>.onrender.com`. Opening it shows the API docs.
 
-On Vercel, an answer can take five minutes at most. Vercel also doesn't tell a Python server when a visitor presses **Stop**, so the provider still finishes that answer and charges for it. A host that runs the API as an ordinary server has neither limit. The start command there is:
+On the [free plan](https://render.com/docs/free), the API goes to sleep after 15 minutes without a visitor and needs about a minute to start again. The website wakes it as soon as someone opens the page.
 
-```bash
-uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT
-```
+[Vercel](https://vercel.com/) can run the API too, with the settings in `backend/vercel.json`. There, an answer can take five minutes at most. Vercel also doesn't tell a Python server when a visitor presses **Stop**, so the provider still finishes that answer and charges for it.
 
 ### Connect the two
 
-In `netlify.toml`, set `NEXT_PUBLIC_API_URL` to the address of the API, and add the same address to `connect-src`. Until then, the website opens but tells visitors that it is not connected to a server.
+In `netlify.toml`, both `NEXT_PUBLIC_API_URL` and `connect-src` contain the address of the API. If you deploy your own copy, change it in both places. Without an address, the website opens but tells visitors that it is not connected to a server.
 
-Copy the address from Vercel instead of typing it, because visitors' keys are sent there. For the same reason, take it out of `netlify.toml` before you delete or rename the Vercel project: someone else could then get that address.
+Copy the address from Render instead of typing it, because visitors' keys are sent there. For the same reason, take it out of `netlify.toml` before you delete the service: someone else could then get that address.

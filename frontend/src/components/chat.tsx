@@ -10,6 +10,7 @@ import { KeyTag } from "@/components/key-tag";
 import { ModelPicker } from "@/components/model-picker";
 import { Sidebar } from "@/components/sidebar";
 import { TurnItem } from "@/components/turn-item";
+import { wakeServer } from "@/lib/api";
 import { ask, askAgain, openChat, stopAnswer, useChats, type Chat as ChatData } from "@/lib/chats";
 import { useChosenModel, useKeys, type Keys } from "@/lib/keys";
 import { getProvider, PROVIDERS, type ProviderId } from "@/lib/providers";
@@ -23,6 +24,10 @@ export function Chat() {
   const [keyDialog, setKeyDialog] = useState<{ provider?: ProviderId } | null>(null);
   const [isPickingModel, setIsPickingModel] = useState(false);
   const messageBoxRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    void wakeServer();
+  }, []);
 
   const chat = chats?.all.find(({ id }) => id === chats.openId);
   const lastTurn = chat?.turns.at(-1);

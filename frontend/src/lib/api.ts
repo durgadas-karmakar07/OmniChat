@@ -32,6 +32,20 @@ function getApiUrl(): string {
   throw new ApiError("no_server");
 }
 
+/**
+ * Start the backend if it is asleep.
+ *
+ * A free host stops a server that nobody uses, and needs about a minute to start it again.
+ * Calling this when the page opens makes use of the time people need to find their key.
+ */
+export async function wakeServer(): Promise<void> {
+  try {
+    await fetch(`${getApiUrl()}/health`);
+  } catch {
+    // The first real request will tell the visitor what is wrong.
+  }
+}
+
 /** Send a request with the user's key. Every way it can fail becomes an ApiError. */
 export async function callApi(path: string, key: string, init?: RequestInit): Promise<Response> {
   const url = getApiUrl() + path;

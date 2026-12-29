@@ -17,16 +17,16 @@
   # Netlify adds an adapter to some Next.js projects. Plain files don't need one, and without
   # it every project that uses this repository gets the same result.
   NETLIFY_NEXT_PLUGIN_SKIP = "true"
-  # Where the backend is. Until this is set, the website opens but tells visitors that it is
-  # not connected to a server. Add the same address to `connect-src` below.
-  # NEXT_PUBLIC_API_URL = "https://api.example.com"
+  # Where the backend is. Without this, the website opens but tells visitors that it is not
+  # connected to a server. `connect-src` below needs the same address, so change both together.
+  NEXT_PUBLIC_API_URL = "https://omnichat-api-s3ll.onrender.com"
 
 [[headers]]
   for = "/*"
   [headers.values]
     # People type their API keys into this website. These rules let it talk only to itself and
     # to the addresses in `connect-src`, and keep other websites from showing it in a frame.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://omnichat-api-s3ll.onrender.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
 
