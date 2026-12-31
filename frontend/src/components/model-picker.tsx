@@ -136,7 +136,7 @@ export function ModelPicker({ onAddKey, onClose }: ModelPickerProps) {
         )}
       </div>
 
-      <div className="border-t border-hairline px-5 py-3">
+      <div className="border-t border-hairline px-2 py-2">
         <button type="button" className="button-text" onClick={() => { dialogRef.current?.close(); onAddKey(); }}>
           <Icon name="plus" />
           Add a key for more models

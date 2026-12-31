@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   // Every visitor gets the same page, and the browser asks the backend for everything else.
   // In return, features that need a Next.js server, such as Cache Components, are not available.
   output: "export",
-  // The button of `next dev`. In its usual corner it would cover the sidebar's "Add a key".
+  // The button of `next dev`. The page keeps this corner free for Netlify's badge anyway.
   devIndicators: { position: "bottom-right" },
   turbopack: {
     rules: {

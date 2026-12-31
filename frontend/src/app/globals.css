@@ -1,68 +1,62 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------
- * Colors: a library's reading room. Deep green, pale paper, and
- * brass, which is only used for key tags and the globe's mount.
+ * Colors: the Earth seen from space. The light theme is its day
+ * side and the dark theme is its night side.
  * ------------------------------------------------------------ */
 
 :root {
   color-scheme: light dark;
 
-  --paper: #eff6f2;
+  --paper: #ffffff;
   --sheet: #ffffff;
-  --ink: #12332a;
-  --muted: #4a675c;
-  --line: #759383;
-  --hairline: #d2e0d8;
-  --danger: #a5301c;
-  --backdrop: rgb(10 36 28 / 0.55);
+  --soft: #eef3fa;
+  --ink: #0b1a33;
+  --muted: #52627c;
+  --line: #7d8ea9;
+  --hairline: #dce4ef;
+  --accent: #1550c8;
+  --accent-ink: #ffffff;
+  --danger: #b3261e;
+  --backdrop: rgb(8 20 42 / 0.45);
+  --shadow: rgb(16 44 92 / 0.22);
 
-  --side: #12332a;
-  --side-ink: #e6f0ea;
-  --side-muted: #a3bdb1;
-  --side-raised: #1f4a3d;
+  --bubble: #dfeafd;
+  --sky: linear-gradient(#ffffff, #dbe9fb);
 
-  --bubble: #1c4f40;
-  --bubble-ink: #f3f9f5;
+  /* The part above the message box on a wide start screen. */
+  --welcome-height: max(10.5rem, 30dvh - 2rem);
 
-  --brass: #d3a243;
-  --brass-line: #a1741c;
-  --brass-ink: #2b1e04;
-
-  --code: #ebf2ed;
-  --code-comment: #54705f;
-  --code-keyword: #0b6b57;
-  --code-string: #7d5200;
-  --code-value: #a5301c;
-  --code-name: #1f4fa3;
+  --code-comment: #5a6a84;
+  --code-keyword: #1550c8;
+  --code-string: #0d6b56;
+  --code-value: #b0361a;
+  --code-name: #6a3fb5;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #0f2820;
-    --sheet: #17362c;
-    --ink: #e6f0ea;
-    --muted: #a3bdb1;
-    --line: #5d8a77;
-    --hairline: #2a4d40;
-    --danger: #ffa48f;
-    --backdrop: rgb(4 15 11 / 0.7);
+    --paper: #060a13;
+    --sheet: #111a2b;
+    --soft: #1b2740;
+    --ink: #e8eff9;
+    --muted: #9dabc3;
+    --line: #637699;
+    --hairline: #232f47;
+    --accent: #8fc1ff;
+    --accent-ink: #04142e;
+    --danger: #ffb1a6;
+    --backdrop: rgb(2 4 9 / 0.65);
+    --shadow: rgb(0 0 0 / 0.6);
 
-    --side: #091a14;
-    --side-raised: #1a3b30;
+    --bubble: #1a3766;
+    --sky: none;
 
-    --bubble: #246550;
-
-    --brass: #dcae54;
-    --brass-line: #b98d38;
-    --brass-ink: #241a05;
-
-    --code: #0d241c;
-    --code-comment: #8aa89a;
-    --code-keyword: #74d6b8;
-    --code-string: #e8c274;
-    --code-value: #ffa48f;
-    --code-name: #9cc4f7;
+    --code-comment: #8b9bb8;
+    --code-keyword: #8fc1ff;
+    --code-string: #8fdcc0;
+    --code-value: #ffb1a6;
+    --code-name: #cdb7ff;
   }
 }
 
@@ -73,8 +67,8 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-hairline: var(--hairline);
+  --color-accent: var(--accent);
   --color-danger: var(--danger);
-  --color-side-muted: var(--side-muted);
   --font-sans: var(--font-anek), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), monospace;
 }
@@ -102,141 +96,74 @@
   }
 
   :focus-visible {
-    outline: 2px solid currentColor;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after,
+    ::backdrop {
+      transition-duration: 0s !important;
+    }
   }
 }
 
 @layer components {
   /* ------------------------------------------------------------
-   * Page: the sidebar, and next to it the chat above the composer
+   * Page: a bar at the top, the chat, and the message box below it
    * ------------------------------------------------------------ */
 
-  .sidebar {
+  .page {
     display: flex;
     flex-direction: column;
-    flex-shrink: 0;
-    width: 17rem;
     height: 100dvh;
-    padding: 1rem 0.75rem;
-    overflow-y: auto;
-    scrollbar-color: var(--side-muted) transparent;
-    background: var(--side);
-    color: var(--side-ink);
   }
 
-  /* A phone has no room for it, so there it is a popover that a button opens. */
-  @media (width < 48rem) {
-    .sidebar {
-      inset: 0 auto 0 0;
-      width: min(19rem, 85vw);
-      transition:
-        translate 0.25s ease-out,
-        overlay 0.25s allow-discrete,
-        display 0.25s allow-discrete;
-    }
-
-    .sidebar:not(:popover-open) {
-      display: none;
-      translate: -100%;
-    }
-
-    @starting-style {
-      .sidebar:popover-open {
-        translate: -100%;
-      }
-    }
-
-    .sidebar::backdrop {
-      background: var(--backdrop);
-    }
-  }
-
-  @media (width >= 48rem) {
-    .sidebar {
-      position: static;
-    }
-  }
-
-  .sidebar-item {
+  .topbar {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    width: 100%;
-    min-height: 2.5rem;
-    border-radius: 0.625rem;
-    padding-inline: 0.6rem;
-    text-align: left;
-  }
-
-  .sidebar-item:hover {
-    background: var(--side-raised);
-  }
-
-  /* A chat in the list, with the button that deletes it at the end of the line. */
-  .chat-row {
-    display: flex;
-    border-radius: 0.625rem;
-  }
-
-  .chat-row:is(:hover, :has([aria-current])) {
-    background: var(--side-raised);
-  }
-
-  .chat-row .sidebar-item {
-    min-width: 0;
-    background: none;
-  }
-
-  /* With a mouse, only the chat under the cursor shows its button. */
-  @media (hover: hover) {
-    .chat-row:not(:hover) .button-icon:not(:focus-visible) {
-      opacity: 0;
-    }
-  }
-
-  .account {
-    display: flex;
-    align-items: baseline;
-    margin-top: 0.75rem;
-    border-top: 1px solid var(--side-raised);
-    padding: 0.5rem 0 0 0.6rem;
-    color: var(--side-muted);
-    font-size: 0.9375rem;
+    gap: 0.5rem;
+    min-height: 3.5rem;
+    padding-inline: 0.75rem;
   }
 
   .scroller {
     /* Keeps the hidden texts for screen readers in here, so they cannot make the page longer. */
     position: relative;
-    flex: 1;
+    flex: 1 1 0;
     overflow-y: auto;
-    /* Text fades out just above the composer instead of being cut off. */
-    mask-image: linear-gradient(to top, transparent, black 1.25rem);
-    /* Lets .turn measure itself against the visible height with cqh. */
+    /* Lets .turn and .welcome measure themselves against the visible height with cqh. */
     container-type: size;
   }
 
-  /* Room for the scrollbar on both sides keeps the chat in line with the composer below. */
+  /* Text fades out just above the message box instead of being cut off. */
+  .page[data-screen="chat"] .scroller {
+    mask-image: linear-gradient(to top, transparent, black 1.25rem);
+  }
+
+  /* Room for the scrollbar on both sides keeps the chat in line with the message box below. */
   .scroller:has(> .column) {
     scrollbar-gutter: stable both-edges;
   }
 
   .column {
     width: 100%;
-    max-width: 52rem;
+    max-width: 45rem;
     margin-inline: auto;
     padding-inline: 1rem;
   }
 
   .composer {
     border: 1px solid var(--line);
-    border-radius: 1.25rem;
+    border-radius: 1.75rem;
     background: var(--sheet);
     padding: 0.6rem;
   }
 
   .composer:focus-within {
-    border-color: var(--ink);
+    border-color: var(--accent);
   }
 
   /* The message box grows with the message, as long as the line below still fits on the page. */
@@ -270,32 +197,232 @@
     }
   }
 
+  /* ------------------------------------------------------------
+   * Start screen: one line, the message box, and the Earth
+   * ------------------------------------------------------------ */
+
   .welcome {
     display: flex;
     flex-direction: column;
+    align-items: center;
     justify-content: flex-end;
     min-height: 100cqh;
-    max-width: 34rem;
-    padding: 1.5rem 1.25rem;
+    max-width: 42rem;
+    margin-inline: auto;
+    padding: 1rem 1.25rem 1.75rem;
+    text-align: center;
+  }
+
+  .display {
+    font-size: clamp(2.25rem, 1.5rem + 2.6vw, 3.5rem);
+    font-stretch: 105%;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
   }
 
   /*
-   * On a wide page the globe is at the right and the text takes the room beside it.
-   * These numbers belong to placeGlobe() in globe.tsx: change them together. It starts
-   * at 1000 pixels there, and here a little earlier, as a scrollbar can take some width.
+   * On a wide page, the message box starts in the middle, with the Earth rising below it.
+   * When a chat begins, it moves down: the chat above it takes the space of the empty
+   * ::after below it.
    */
-  @container (width >= 980px) {
-    .welcome {
-      justify-content: center;
-      max-width: min(94cqw - 2.1 * min(25cqw, 38.5dvh), 42rem);
-      margin-left: 3cqw;
-      padding-right: 0.5rem;
+  @media (width >= 48rem) and (height >= 30rem) {
+    .page::after {
+      content: "";
+      flex: 0 1 0;
+    }
+
+    .page::after,
+    .scroller {
+      transition:
+        flex-grow 0.5s cubic-bezier(0.3, 0, 0.1, 1),
+        flex-basis 0.5s cubic-bezier(0.3, 0, 0.1, 1);
+    }
+
+    .page[data-screen="start"] {
+      .scroller {
+        flex: 0 1 var(--welcome-height);
+      }
+
+      &::after {
+        flex-grow: 1;
+      }
+
+      .composer {
+        box-shadow: 0 1.25rem 3.5rem -0.5rem var(--shadow);
+      }
+
+      .footnote {
+        display: none;
+      }
     }
   }
 
-  /* The form needs more height than the welcome text, so the heading above it is smaller. */
-  .sign-in .display {
-    font-size: clamp(2.25rem, min(5cqw, 8cqh), 4rem);
+  /* ------------------------------------------------------------
+   * The Earth. The empty .earth-disc says where it is on each screen, and earth.tsx draws it
+   * there. --rise is how far a place is above the middle of the globe, in degrees.
+   * ------------------------------------------------------------ */
+
+  .earth {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    background: var(--sky);
+    transition:
+      opacity 0.5s,
+      visibility 0.5s;
+  }
+
+  .earth[data-screen="chat"] {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  .earth canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    transition: opacity 1s;
+  }
+
+  .earth canvas[data-ready] {
+    opacity: 1;
+  }
+
+  .earth-disc {
+    --size: min(80vw, 42dvh);
+    --middle: 50vw;
+    --top: calc(50dvh - 9.5rem - var(--size) / 2);
+    --rise: 14;
+
+    position: absolute;
+    top: var(--top);
+    left: calc(var(--middle) - var(--size) / 2);
+    width: var(--size);
+    height: var(--size);
+    transition:
+      top 0.9s cubic-bezier(0.3, 0, 0.1, 1),
+      left 0.9s cubic-bezier(0.3, 0, 0.1, 1),
+      width 0.9s cubic-bezier(0.3, 0, 0.1, 1),
+      height 0.9s cubic-bezier(0.3, 0, 0.1, 1);
+  }
+
+  /* A low page, for example above the keyboard of a phone, has no room for it. */
+  @media (height < 38rem) {
+    .earth-disc {
+      display: none;
+    }
+  }
+
+  /* Its upper edge is a little below the message box, which is 7rem high. */
+  @media (width >= 48rem) and (height >= 30rem) {
+    .earth-disc {
+      display: block;
+      --size: 84vw;
+      --top: calc(3.5rem + var(--welcome-height) + 7rem + 3.25rem);
+      --rise: 35;
+    }
+  }
+
+  .earth[data-screen="sign-in"] .earth-disc {
+    display: block;
+    --size: 150vw;
+    --top: 5rem;
+    --rise: 40;
+  }
+
+  @media (width >= 60rem) {
+    .earth[data-screen="sign-in"] .earth-disc {
+      --size: min(54vw, 92dvh);
+      --middle: 74vw;
+      --top: calc(50dvh - var(--size) / 2);
+      --rise: 12;
+    }
+  }
+
+  /*
+   * The name of a place, below a dot that is exactly there. It turns with the globe, and it is
+   * dark on every page because the Earth is not white.
+   */
+  .pin {
+    position: absolute;
+    top: 0.7rem;
+    left: 0;
+    border-radius: 1rem;
+    background: rgb(6 10 19 / 0.8);
+    color: #e8eff9;
+    padding: 0.2rem 0.8rem 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.6rem;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateX(-50%);
+  }
+
+  .pin::before {
+    content: "";
+    position: absolute;
+    top: -1.1rem;
+    left: calc(50% - 0.4rem);
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 2px solid rgb(6 10 19 / 0.8);
+    border-radius: 50%;
+    background: #8fc1ff;
+  }
+
+  /* ------------------------------------------------------------
+   * Sign-in: a sheet in front of the Earth, or beside it on a wide page
+   * ------------------------------------------------------------ */
+
+  .sign-in {
+    min-height: calc(100cqh - var(--sheet-top));
+    margin-top: var(--sheet-top);
+    border-radius: 1.75rem 1.75rem 0 0;
+    background: var(--paper);
+    /* At the bottom, room for Netlify's badge. */
+    padding: 2rem 1.5rem 5rem;
+
+    --sheet-top: max(8.5rem, 100cqh - 43rem);
+
+    & > * {
+      max-width: 25rem;
+      margin-inline: auto;
+    }
+
+    .display {
+      font-size: clamp(2rem, 1.4rem + 2.4vw, 3.25rem);
+    }
+  }
+
+  @media (width >= 60rem) {
+    .sign-in {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      width: 25rem;
+      margin-left: clamp(2.5rem, 18vw - 8.5rem, 10rem);
+      background: none;
+      padding: 1rem 0 2rem;
+
+      --sheet-top: 0px;
+
+      & > * {
+        margin-inline: 0;
+      }
+    }
+  }
+
+  /* On a low laptop screen, this keeps the button in view. */
+  @media (width >= 60rem) and (height < 41rem) {
+    .sign-in .display {
+      font-size: 2rem;
+    }
   }
 
   /* The word "or" with a line on both sides. */
@@ -303,7 +430,7 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    margin-block: 0.6rem;
+    margin-block: 0.75rem;
     color: var(--muted);
   }
 
@@ -311,7 +438,7 @@
   .divider::after {
     content: "";
     flex: 1;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--hairline);
   }
 
   /* Usually this is over so quickly that a text would only flicker. */
@@ -329,34 +456,108 @@
     }
   }
 
-  .wordmark,
-  .display {
-    font-stretch: 115%;
-    font-weight: 700;
-    line-height: 1.05;
-    letter-spacing: -0.015em;
+  /* ------------------------------------------------------------
+   * Sidebar: out of sight until the menu button calls it
+   * ------------------------------------------------------------ */
+
+  .sidebar {
+    flex-direction: column;
+    inset: 0 auto 0 0;
+    width: min(20rem, 86vw);
+    height: 100dvh;
+    padding: 0.375rem 0.75rem 0.75rem;
+    overflow-y: auto;
+    background: var(--sheet);
+    color: var(--ink);
+    translate: -100%;
+    transition:
+      translate 0.25s ease-out,
+      overlay 0.25s allow-discrete,
+      display 0.25s allow-discrete;
   }
 
-  .display {
-    font-size: clamp(2.5rem, min(6.5cqw, 10.5cqh), 5.5rem);
-    text-wrap: balance;
+  .sidebar:popover-open {
+    display: flex;
+    translate: 0;
+  }
+
+  @starting-style {
+    .sidebar:popover-open {
+      translate: -100%;
+    }
+  }
+
+  .sidebar::backdrop {
+    background: var(--backdrop);
+    opacity: 0;
+    transition:
+      opacity 0.25s,
+      overlay 0.25s allow-discrete,
+      display 0.25s allow-discrete;
+  }
+
+  .sidebar:popover-open::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    .sidebar:popover-open::backdrop {
+      opacity: 0;
+    }
+  }
+
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    min-height: 2.75rem;
+    border-radius: 0.75rem;
+    padding-inline: 0.75rem;
+    text-align: left;
+  }
+
+  .sidebar-item:hover {
+    background: var(--soft);
+  }
+
+  /* A chat in the list, with the button that deletes it at the end of the line. */
+  .chat-row {
+    display: flex;
+    border-radius: 0.75rem;
+  }
+
+  .chat-row:is(:hover, :has([aria-current])) {
+    background: var(--soft);
+  }
+
+  .chat-row .sidebar-item {
+    min-width: 0;
+    background: none;
+  }
+
+  /* With a mouse, only the chat under the cursor shows its button. */
+  @media (hover: hover) {
+    .chat-row:not(:hover) .button-icon:not(:focus-visible) {
+      opacity: 0;
+    }
   }
 
   .notice {
     margin-block: 0.75rem;
-    border: 1px solid var(--brass-line);
-    border-radius: 0.75rem;
+    border: 1px solid var(--accent);
+    border-radius: 1rem;
     background: var(--sheet);
-    padding: 0.6rem 0.9rem 0.45rem;
+    padding: 0.7rem 1rem 0.55rem;
     line-height: 1.4;
   }
 
   /* ------------------------------------------------------------
-   * Chat: questions on the right, answers on the left
+   * Chat: questions in a bubble on the right, answers below them
    * ------------------------------------------------------------ */
 
   .turn {
-    padding-block: 1rem;
+    padding-block: 1.25rem;
   }
 
   /* Leaves room below a new question, so it can sit at the top of the screen. */
@@ -368,9 +569,8 @@
     width: fit-content;
     max-width: 85%;
     margin-left: auto;
-    border-radius: 1.4rem 1.4rem 0.3rem 1.4rem;
+    border-radius: 1.4rem 1.4rem 0.4rem 1.4rem;
     background: var(--bubble);
-    color: var(--bubble-ink);
     padding: 0.8rem 1.15rem 0.6rem;
     line-height: 1.5;
     overflow-wrap: anywhere;
@@ -378,28 +578,18 @@
   }
 
   .answer {
-    margin-top: 1rem;
-    border: 1px solid var(--hairline);
-    border-radius: 0.3rem 1.4rem 1.4rem 1.4rem;
-    background: var(--sheet);
-    padding: 0.9rem 1.25rem;
-  }
-
-  @media (width >= 48rem) {
-    .answer {
-      margin-right: 3rem;
-    }
+    margin-top: 1.5rem;
   }
 
   /* ------------------------------------------------------------
-   * Controls
+   * Controls: things to press are round, things to fill in are not
    * ------------------------------------------------------------ */
 
   /*
    * Anek keeps room below its letters for Hindi vowel signs, so English text
    * sits too high in a button. This brings it back to the middle.
    */
-  :is(.button-primary, .button-quiet, .button-text, .sidebar-item, .option, .choice) {
+  :is(.button-primary, .button-danger, .button-quiet, .button-text, .sidebar-item, .option, .choice) {
     padding-top: 0.28em;
 
     & > svg {
@@ -408,30 +598,54 @@
   }
 
   .button-primary,
+  .button-danger,
   .button-quiet,
   .button-text,
-  .button-icon {
+  .button-icon,
+  .button-send {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
-    min-height: 2.5rem;
-    border-radius: 0.75rem;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    border-radius: 1.375rem;
   }
 
   .button-primary,
+  .button-danger,
   .button-quiet {
-    padding-inline: 1.1rem;
+    padding-inline: 1.25rem;
     font-weight: 600;
   }
 
-  .button-primary {
-    background: var(--ink);
+  .button-primary,
+  .button-send {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .button-danger {
+    background: var(--danger);
     color: var(--sheet);
   }
 
-  .button-primary:disabled {
-    opacity: 0.45;
+  :is(.button-primary, .button-danger, .button-send):not(:disabled):hover {
+    filter: brightness(1.12);
+  }
+
+  :is(.button-primary, .button-danger):disabled {
+    opacity: 0.5;
+  }
+
+  .button-send,
+  .button-icon {
+    width: 2.75rem;
+  }
+
+  .button-send:disabled {
+    background: var(--soft);
+    color: var(--muted);
   }
 
   .button-quiet {
@@ -443,22 +657,24 @@
   }
 
   .button-text {
-    padding-inline: 0.6rem;
-  }
-
-  .button-icon {
-    min-width: 2.5rem;
+    flex-shrink: 1;
+    padding-inline: 0.8rem;
   }
 
   :is(.button-text, .button-icon):not(:disabled):hover {
-    background: color-mix(in srgb, currentColor 10%, transparent);
+    background: color-mix(in srgb, currentColor 9%, transparent);
   }
 
   .field {
     border: 1px solid var(--line);
-    border-radius: 0.75rem;
+    border-radius: 0.875rem;
     background: var(--paper);
-    padding: 0.6rem 0.85rem;
+    padding: 0.7rem 0.95rem 0.6rem;
+  }
+
+  .field:focus-visible {
+    border-color: var(--accent);
+    outline-offset: -1px;
   }
 
   .field::placeholder {
@@ -469,9 +685,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     border: 1px solid var(--line);
-    border-radius: 0.75rem;
+    border-radius: 0.875rem;
     cursor: pointer;
   }
 
@@ -480,9 +696,9 @@
   }
 
   .choice:has(:checked) {
-    border-color: var(--ink);
-    background: var(--ink);
-    color: var(--sheet);
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
     font-weight: 600;
   }
 
@@ -493,14 +709,14 @@
   }
 
   .choice:has(:focus-visible) {
-    outline: 2px solid var(--ink);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 
   /* It hangs from the top, so it stays in place when a message makes it taller. */
   .dialog {
     margin: 9dvh auto auto;
-    border-radius: 1.25rem;
+    border-radius: 1.75rem;
     background: var(--sheet);
     color: var(--ink);
   }
@@ -514,72 +730,22 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    min-height: 2.5rem;
-    border-radius: 0.625rem;
+    min-height: 2.75rem;
+    border-radius: 0.75rem;
     padding-inline: 0.75rem;
     cursor: pointer;
     /* There can be hundreds. The browser skips those that are scrolled out of view. */
     content-visibility: auto;
-    contain-intrinsic-height: auto 2.5rem;
+    contain-intrinsic-height: auto 2.75rem;
   }
 
   .option:is(:hover, [data-active]) {
-    background: var(--code);
+    background: var(--soft);
   }
 
   .option[data-active] {
-    outline: 2px solid var(--ink);
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
-  }
-
-  /* A brass key tag with a punched hole. Its size follows the font size. */
-  .key-tag {
-    --hole: var(--sheet);
-    position: relative;
-    border: 1.5px solid var(--brass);
-    /* 1.2em is about half the height, which makes the left end fully round. */
-    border-radius: 1.2em 0.6em 0.6em 1.2em;
-    background: var(--brass);
-    color: var(--brass-ink);
-    padding: 0.54em 1em 0.26em 2.35em;
-    font-weight: 600;
-    line-height: 1.4;
-  }
-
-  .key-tag::before {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 0.85em;
-    width: 0.75em;
-    height: 0.75em;
-    translate: 0 -50%;
-    border-radius: 50%;
-    background: var(--hole);
-  }
-
-  .sidebar .key-tag {
-    --hole: var(--side);
-    font-size: 0.9375rem;
-  }
-
-  .welcome .key-tag {
-    --hole: var(--paper);
-  }
-
-  .key-tag-empty {
-    border-color: var(--brass-line);
-    background: var(--paper);
-    color: var(--ink);
-  }
-
-  .key-tag-empty::before {
-    border: 1.5px solid var(--brass-line);
-  }
-
-  .key-tag-empty:hover {
-    background: var(--brass);
-    color: var(--brass-ink);
   }
 
   /* ------------------------------------------------------------
@@ -597,7 +763,7 @@
   .markdown :is(h1, h2, h3, h4, h5, h6) {
     margin-top: 1.75rem;
     font-size: 1.125rem;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.3;
   }
 
@@ -640,17 +806,17 @@
   }
 
   .markdown strong {
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .markdown blockquote {
-    border-left: 3px solid var(--line);
+    border-left: 3px solid var(--hairline);
     padding-left: 1rem;
     color: var(--muted);
   }
 
   .markdown hr {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--hairline);
   }
 
   .markdown table {
@@ -662,15 +828,20 @@
   }
 
   .markdown :is(th, td) {
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--hairline);
     padding: 0.4rem 1.25rem 0.4rem 0;
     text-align: left;
     vertical-align: top;
   }
 
+  .markdown th {
+    border-color: var(--line);
+    font-weight: 600;
+  }
+
   .markdown code {
     border-radius: 0.3rem;
-    background: var(--code);
+    background: var(--soft);
     padding: 0.1em 0.35em;
     font-size: 0.875em;
     /* Show the characters that were typed: "->" must not turn into an arrow. */
@@ -678,8 +849,8 @@
   }
 
   .code-block {
-    border-radius: 0.75rem;
-    background: var(--code);
+    border-radius: 1rem;
+    background: var(--soft);
     padding: 0.25rem 0.5rem 0.25rem 1.15rem;
     font-size: 0.9375rem;
   }

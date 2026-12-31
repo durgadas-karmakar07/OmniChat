@@ -68,7 +68,7 @@ export function KeyDialog({ initialProvider, onClose }: KeyDialogProps) {
   return (
     <dialog ref={dialogRef} onClose={onClose} aria-labelledby="key-dialog-title" className="dialog w-[min(34rem,calc(100%-2rem))] p-6 sm:p-8">
       <form onSubmit={handleSubmit}>
-        <h2 id="key-dialog-title" className="text-2xl leading-tight font-bold">
+        <h2 id="key-dialog-title" className="text-2xl leading-tight font-semibold">
           {savedKey ? `Change your ${provider?.name} key` : "Add an API key"}
         </h2>
         <p className="mt-2 text-muted">

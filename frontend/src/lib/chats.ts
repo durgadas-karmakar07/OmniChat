@@ -68,6 +68,12 @@ const requests = new Map<string, AbortController>();
 
 export const useChats = store.useValue;
 
+/** Whether the page shows a chat. If not, it shows the start screen. */
+export function isChatOpen({ all, openId, list }: Chats): boolean {
+  // After a refresh, the chat that was open is only found when the list is here.
+  return all.some(({ id }) => id === openId) || (openId !== null && list === "loading");
+}
+
 function toApiError(error: unknown): ApiError {
   return error instanceof ApiError ? error : new ApiError("interrupted");
 }

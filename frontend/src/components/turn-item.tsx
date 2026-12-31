@@ -20,7 +20,7 @@ type TurnItemProps = {
   ref?: Ref<HTMLLIElement>;
 };
 
-/** The user's question on the right, and below it the answer on the left. */
+/** The user's question in a bubble on the right, and below it the answer over the full width. */
 export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref }: TurnItemProps) {
   const { question, model, status, usage, answeredBy, problem } = turn;
   const provider = getProvider(model.provider);
@@ -68,7 +68,7 @@ export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref
         </div>
 
         {status !== "writing" && (
-          <footer className="mt-3 -mb-1 -ml-2 flex flex-wrap items-center gap-x-1">
+          <footer className="mt-3 -ml-3 flex flex-wrap items-center">
             {turn.answer && <CopyButton getText={() => turn.answer} />}
             {isLast && (
               <button type="button" className="button-text" onClick={onAskAgain}>
@@ -87,7 +87,7 @@ export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref
               </button>
             )}
             {usage && (
-              <p className="ml-auto pl-2 text-sm text-muted">
+              <p className="ml-auto pl-3 text-sm text-muted">
                 {usage.input.toLocaleString()} tokens read, {usage.output.toLocaleString()} written
               </p>
             )}

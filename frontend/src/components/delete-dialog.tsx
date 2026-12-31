@@ -36,7 +36,7 @@ export function DeleteDialog({ chat, onClose }: DeleteDialogProps) {
 
   return (
     <dialog ref={dialogRef} onClose={onClose} aria-labelledby="delete-dialog-title" className="dialog w-[min(28rem,calc(100%-2rem))] p-6 sm:p-8">
-      <h2 id="delete-dialog-title" className="text-2xl leading-tight font-bold">
+      <h2 id="delete-dialog-title" className="text-2xl leading-tight font-semibold">
         Delete this chat?
       </h2>
       <p className="mt-2 wrap-anywhere">“{chat.title}” and all of its answers will be gone for good.</p>
@@ -47,7 +47,7 @@ export function DeleteDialog({ chat, onClose }: DeleteDialogProps) {
       {isDeleting && <ServerNotice />}
 
       <div className="mt-8 flex flex-wrap items-center gap-3">
-        <button type="button" className="button-primary" disabled={isDeleting} onClick={handleDelete}>
+        <button type="button" className="button-danger" disabled={isDeleting} onClick={handleDelete}>
           {isDeleting ? "Deleting…" : "Delete"}
         </button>
         <button type="button" className="button-quiet" autoFocus onClick={() => dialogRef.current?.close()}>

@@ -25,6 +25,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   // Shrink the page when the phone keyboard opens, so the message box stays visible.
   interactiveWidget: "resizes-content",
+  // Phones color the bar of the browser with it. These are the page colors from globals.css.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#060a13" },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

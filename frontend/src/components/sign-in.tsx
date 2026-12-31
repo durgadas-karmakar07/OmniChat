@@ -2,7 +2,7 @@
 
 import { useState, type SubmitEvent } from "react";
 
-import { Globe } from "@/components/globe";
+import { Wordmark } from "@/components/wordmark";
 import {
   createAccount,
   explainSignInProblem,
@@ -51,82 +51,74 @@ export function SignIn() {
   }
 
   return (
-    <div className="relative isolate flex h-dvh flex-col">
-      <div className="absolute inset-0 -z-10 overflow-hidden">
-        <Globe quiet={false} />
-      </div>
+    <main className="scroller h-dvh">
+      <div className="sign-in">
+        <Wordmark />
+        <h1 className="display mt-5">One place for every AI model</h1>
+        <p className="mt-3 text-lg text-muted">
+          Chat with Claude, GPT, Gemini and more, using your own API keys. Your chats are saved, so you find them again on any
+          device.
+        </p>
 
-      <main className="scroller">
-        <div className="welcome sign-in">
-          <p className="wordmark mb-3 text-2xl">OmniChat</p>
-          <h1 className="display">One desk for every AI model</h1>
-          <p className="mt-4 text-lg">
-            Chat with Claude, GPT, Gemini and more, using your own API keys. Your chats are saved, so you find them again on
-            any device.
+        <button type="button" className="button-quiet mt-6 flex w-full bg-sheet" onClick={() => void attempt(signInWithGoogle)}>
+          <GoogleLogo />
+          Continue with Google
+        </button>
+
+        <p className="divider">or</p>
+
+        <form onSubmit={handleSubmit}>
+          <label htmlFor="email" className="block font-semibold">
+            Email
+          </label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className="field mt-1 w-full"
+          />
+
+          <label htmlFor="password" className="mt-3 block font-semibold">
+            Password
+          </label>
+          <input
+            id="password"
+            type="password"
+            autoComplete={isNew ? "new-password" : "current-password"}
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            aria-describedby="sign-in-problem"
+            className="field mt-1 w-full"
+          />
+
+          <p id="sign-in-problem" role="alert" className="mt-3 text-danger empty:hidden">
+            {problem}
+          </p>
+          <p role="status" className="mt-3 empty:hidden">
+            {success}
           </p>
 
-          <div className="mt-6 max-w-sm">
-            <button type="button" className="button-quiet w-full bg-sheet" onClick={() => void attempt(signInWithGoogle)}>
-              <GoogleLogo />
-              Continue with Google
+          <button type="submit" className="button-primary mt-4 w-full" disabled={isBusy}>
+            {isNew ? "Create account" : "Sign in"}
+          </button>
+        </form>
+
+        <div className="mt-2 flex flex-wrap justify-between">
+          <button type="button" className="button-text -mx-3" onClick={() => setIsNew(!isNew)}>
+            {isNew ? "I already have an account" : "Create an account"}
+          </button>
+          {!isNew && (
+            <button type="button" className="button-text -mx-3" onClick={handleForgotten}>
+              Forgot password?
             </button>
-
-            <p className="divider">or</p>
-
-            <form onSubmit={handleSubmit}>
-              <label htmlFor="email" className="block font-semibold">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="field mt-1 w-full"
-              />
-
-              <label htmlFor="password" className="mt-3 block font-semibold">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                autoComplete={isNew ? "new-password" : "current-password"}
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                aria-describedby="sign-in-problem"
-                className="field mt-1 w-full"
-              />
-
-              <p id="sign-in-problem" role="alert" className="mt-3 text-danger empty:hidden">
-                {problem}
-              </p>
-              <p role="status" className="mt-3 empty:hidden">
-                {success}
-              </p>
-
-              <button type="submit" className="button-primary mt-4 w-full" disabled={isBusy}>
-                {isNew ? "Create account" : "Sign in"}
-              </button>
-            </form>
-
-            <div className="mt-2 -ml-2.5 flex flex-wrap">
-              <button type="button" className="button-text" onClick={() => setIsNew(!isNew)}>
-                {isNew ? "I already have an account" : "Create an account"}
-              </button>
-              {!isNew && (
-                <button type="button" className="button-text" onClick={handleForgotten}>
-                  Forgot password?
-                </button>
-              )}
-            </div>
-          </div>
+          )}
         </div>
-      </main>
-    </div>
+      </div>
+    </main>
   );
 }
 

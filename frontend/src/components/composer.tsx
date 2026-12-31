@@ -20,7 +20,7 @@ type ComposerProps = {
   onAddKey: () => void;
 };
 
-/** The box at the bottom: the message, the model that will answer it, and Send. */
+/** The message box: the message, the model that will answer it, and Send. */
 export function Composer(props: ComposerProps) {
   const { model, draft, isReady, isWriting, messageBoxRef } = props;
   const { onDraftChange, onSend, onStop, onPickModel, onAddKey } = props;
@@ -47,12 +47,13 @@ export function Composer(props: ComposerProps) {
           value={draft}
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={handleKeyDown}
-          className="field-sizing-content min-h-10 w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-muted"
+          className="field-sizing-content block min-h-11 w-full resize-none bg-transparent px-3 pt-2.5 pb-1.5 outline-none placeholder:text-muted"
         />
 
-        <div className="flex items-center gap-3">
+        <div className="mt-1 flex items-center gap-3">
           {model === null ? (
-            <button type="button" className="key-tag" onClick={onAddKey}>
+            <button type="button" className="button-primary" onClick={onAddKey}>
+              <Icon name="key" />
               Add a key
             </button>
           ) : (
@@ -68,13 +69,18 @@ export function Composer(props: ComposerProps) {
           )}
 
           {isWriting ? (
-            <button type="button" className="button-primary ml-auto" onClick={onStop}>
-              Stop
+            <button type="button" className="button-send ml-auto *:fill-current" aria-label="Stop" title="Stop" onClick={onStop}>
               <Icon name="stop" />
             </button>
           ) : (
-            <button type="button" className="button-primary ml-auto" onClick={onSend} disabled={!isReady || !draft.trim()}>
-              Send
+            <button
+              type="button"
+              className="button-send ml-auto"
+              aria-label="Send"
+              title="Send"
+              onClick={onSend}
+              disabled={!isReady || !draft.trim()}
+            >
               <Icon name="send" />
             </button>
           )}

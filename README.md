@@ -9,6 +9,7 @@ A bring-your-own-key AI workspace. Connect your own API keys from different AI p
 - **Accounts and saved chats:** sign in with Google, or with an email address and a password. Your chats are saved, so you find them again on any device. Deleting a chat removes it for good.
 - **One chat for many providers:** paste a key from Claude, OpenAI, Gemini, Groq, Mistral, DeepSeek, Grok or OpenRouter, and pick any of the chat models it unlocks. You can switch models in the middle of a chat, and answers are streamed word by word.
 - **Bring your own key:** a key stays in the browser tab and is cleared when the tab is closed. The server passes it on with each message, and never logs or stores it.
+- **The Earth as it is right now:** a globe made from NASA's pictures turns slowly behind the start page, with the real day and night of this moment. It begins at the home of the company whose model answers next.
 
 ## Planned features
 
@@ -102,7 +103,7 @@ People sign in with [Firebase Authentication](https://firebase.google.com/docs/a
 
 ## Deployment
 
-The two applications are deployed separately: the website on [Netlify](https://www.netlify.com/) and the API on [Render](https://render.com/). Both have a free plan. Once they are set up, they update themselves when you push to `main`.
+The two applications are deployed separately: the website on [Netlify](https://www.netlify.com/) and the API on [Render](https://render.com/). Both have a free plan.
 
 ### Frontend
 
@@ -125,6 +126,8 @@ Create a web service on Render from the same repository, in the region nearest t
 
 Create the database in the same region as the API. Every request asks it something, so a long way between the two makes the whole app slow.
 
+If you choose the repository from your own GitHub account, Render deploys each push to `main` that changes the backend. A service made from a public repository address doesn't notice a push. There, press **Manual Deploy > Deploy latest commit** after each change.
+
 The address of the API is then shown on the page of the service, in the form `https://<service>.onrender.com`. Opening it shows the API docs.
 
 On the [free plan](https://render.com/docs/free), the API goes to sleep after 15 minutes without a visitor and needs a minute or two to start again. The website wakes it as soon as someone opens the page, and tells people what they are waiting for.
@@ -136,3 +139,7 @@ On the [free plan](https://render.com/docs/free), the API goes to sleep after 15
 In `netlify.toml`, both `NEXT_PUBLIC_API_URL` and `connect-src` contain the address of the API. If you deploy your own copy, change it in both places. Without an address, the website opens but tells visitors that it is not connected to a server.
 
 Copy the address from Render instead of typing it, because visitors' keys are sent there. For the same reason, take it out of `netlify.toml` before you delete the service: someone else could then get that address.
+
+## Credits
+
+The pictures of the Earth are from [NASA Earth Observatory](https://science.nasa.gov/earth/earth-observatory/): the day side is [Blue Marble: Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/) of August 2004, and the night side is [Black Marble](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) of 2016. The clouds were drawn by a program, so they don't show the real weather.
