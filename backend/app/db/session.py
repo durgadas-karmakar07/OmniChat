@@ -1,5 +1,6 @@
 """The connection to the database."""
 
+import logging
 import ssl
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -8,6 +9,8 @@ from typing import Annotated, Any
 import certifi
 from alembic import command
 from alembic.config import Config
+from alembic.script.revision import ResolutionError
+from alembic.util import CommandError
 from fastapi import Depends
 from sqlalchemy import URL, make_url
 from sqlalchemy.ext.asyncio import (
@@ -20,6 +23,8 @@ from sqlalchemy.ext.asyncio import (
 from app.core.config import settings
 
 ALEMBIC_SETTINGS = Path(__file__).parents[2] / "alembic.ini"
+
+logger = logging.getLogger(__name__)
 
 
 def read_address(address: str) -> tuple[URL, dict[str, Any]]:
@@ -61,5 +66,16 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
 def update_tables() -> None:
-    """Run the migrations that this database has not had yet."""
-    command.upgrade(Config(ALEMBIC_SETTINGS), "head")
+    """Run the migrations that this database has not had yet.
+
+    The database can also be newer than this code. That happens when a newer copy of the app,
+    for example on a developer's computer, uses the same database and has updated it already.
+    Migrations add things without breaking older code, so this copy then starts as usual.
+    """
+    try:
+        command.upgrade(Config(ALEMBIC_SETTINGS), "head")
+    except CommandError as error:
+        # Alembic found the name of a migration in the database that is not among its files.
+        if not isinstance(error.__cause__, ResolutionError):
+            raise
+        logger.warning("The database is newer than this version of the app. Nothing was changed.")

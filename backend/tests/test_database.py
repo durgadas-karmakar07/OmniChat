@@ -1,11 +1,13 @@
 """The address of the database is understood, and the migrations are complete."""
 
+import asyncio
 import ssl
 
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import NullPool, text
 
-from app.db.session import ALEMBIC_SETTINGS, read_address
+from app.db.session import ALEMBIC_SETTINGS, create_engine, read_address, update_tables
 
 
 def test_the_address_that_neon_shows():
@@ -32,3 +34,24 @@ def test_the_address_of_a_database_on_this_computer():
 def test_every_change_to_the_models_has_a_migration(api_address):
     """If this fails, models.py was changed. Create a migration, as alembic.ini explains."""
     command.check(Config(ALEMBIC_SETTINGS))
+
+
+def test_the_app_starts_with_a_database_that_is_newer(api_address):
+    """The live API and a developer's computer can share a database. One of them updates first."""
+    current = asyncio.run(set_revision("from_a_newer_version"))
+    try:
+        update_tables()
+    finally:
+        assert asyncio.run(set_revision(current)) == "from_a_newer_version"
+
+
+async def set_revision(revision: str) -> str:
+    """Write down which migration the database had last. Returns what was written there before."""
+    engine = create_engine(poolclass=NullPool)
+    async with engine.begin() as connection:
+        before = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+        await connection.execute(
+            text("UPDATE alembic_version SET version_num = :new"), {"new": revision}
+        )
+    await engine.dispose()
+    return before
