@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 
+import { ServerNotice } from "@/components/server-notice";
 import { ApiError, explainProblem } from "@/lib/api";
 import { connectKey, removeKey, useKeys } from "@/lib/keys";
 import { getProvider, PROVIDERS, recognizeKey, type ProviderId } from "@/lib/providers";
@@ -133,6 +134,8 @@ export function KeyDialog({ initialProvider, onClose }: KeyDialogProps) {
             </p>
           )}
         </div>
+
+        {isChecking && <ServerNotice />}
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <button type="submit" className="button-primary" disabled={isChecking}>

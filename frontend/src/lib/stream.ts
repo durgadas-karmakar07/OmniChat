@@ -3,9 +3,14 @@
 import { ApiError, callApi } from "@/lib/api";
 import type { ProviderId } from "@/lib/providers";
 
-export type ChatMessage = {
-  role: "user" | "assistant";
-  content: string;
+/** A question, in the shape the API expects. The server knows the rest of the chat. */
+export type Question = {
+  conversation_id: string;
+  question_id: string;
+  question: string;
+  provider: ProviderId;
+  model: string;
+  model_name: string;
 };
 
 export type AnswerEvent =
@@ -26,15 +31,16 @@ export type AnswerEvent =
  * Resolves after the "done" event. Throws an ApiError when the answer fails.
  */
 export async function streamChat(
-  body: { provider: ProviderId; model: string; messages: ChatMessage[] },
+  question: Question,
   key: string,
   onEvent: (event: AnswerEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await callApi("/api/chat/stream", key, {
+  const response = await callApi("/api/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(question),
+    key,
     signal,
   });
 

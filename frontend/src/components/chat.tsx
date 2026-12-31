@@ -1,36 +1,51 @@
 "use client";
 
+import type { User } from "firebase/auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Composer } from "@/components/composer";
+import { DeleteDialog } from "@/components/delete-dialog";
 import { Globe } from "@/components/globe";
 import { Icon } from "@/components/icons";
 import { KeyDialog } from "@/components/key-dialog";
 import { KeyTag } from "@/components/key-tag";
 import { ModelPicker } from "@/components/model-picker";
+import { ServerNotice } from "@/components/server-notice";
 import { Sidebar } from "@/components/sidebar";
 import { TurnItem } from "@/components/turn-item";
-import { wakeServer } from "@/lib/api";
-import { ask, askAgain, openChat, stopAnswer, useChats, type Chat as ChatData } from "@/lib/chats";
+import { explainProblem } from "@/lib/api";
+import {
+  ask,
+  askAgain,
+  loadChats,
+  openChat,
+  stopAnswer,
+  useChats,
+  type Chat as ChatData,
+  type Turn,
+} from "@/lib/chats";
 import { useChosenModel, useKeys, type Keys } from "@/lib/keys";
 import { getProvider, PROVIDERS, type ProviderId } from "@/lib/providers";
 
-/** The whole app: the sidebar, the globe, and the chat in front of it. */
-export function Chat() {
+/** The whole app for a signed-in user: the sidebar, the globe, and the chat in front of it. */
+export function Chat({ user }: { user: User }) {
   const keys = useKeys();
   const chats = useChats();
   const model = useChosenModel();
   const [draft, setDraft] = useState("");
   const [keyDialog, setKeyDialog] = useState<{ provider?: ProviderId } | null>(null);
   const [isPickingModel, setIsPickingModel] = useState(false);
+  const [chatToDelete, setChatToDelete] = useState<ChatData | null>(null);
   const messageBoxRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    void wakeServer();
+    void loadChats();
   }, []);
 
   const chat = chats?.all.find(({ id }) => id === chats.openId);
-  const lastTurn = chat?.turns.at(-1);
+  // After a refresh, the chat that was open is only found when the list is here.
+  const isLoadingChat = chats?.openId && (chat ? !chat.turns : chats.list === "loading");
+  const lastTurn = chat?.turns?.at(-1);
   const isWriting = lastTurn?.status === "writing";
   const apiKey = model && keys?.[model.provider];
 
@@ -47,7 +62,7 @@ export function Chat() {
 
   function send() {
     const question = draft.trim();
-    if (!question || isWriting) return;
+    if (!question || isWriting || isLoadingChat) return;
     if (!model || !apiKey) {
       // The message stays in its box until there is a key to send it with.
       editKey();
@@ -59,11 +74,11 @@ export function Chat() {
 
   return (
     <div className="flex h-dvh">
-      <Sidebar chats={chats?.all ?? []} openId={chats?.openId ?? null} keys={keys ?? {}} onEditKey={editKey} />
+      <Sidebar user={user} chats={chats} keys={keys ?? {}} onEditKey={editKey} onDeleteChat={setChatToDelete} />
 
       <div className="relative isolate flex min-w-0 flex-1 flex-col">
         <div className="absolute inset-0 -z-10 overflow-hidden">
-          <Globe pin={pin} quiet={chat !== undefined} />
+          <Globe pin={pin} quiet={Boolean(chat || isLoadingChat)} />
         </div>
 
         <header className="flex items-center justify-between px-3 py-2 md:hidden">
@@ -77,21 +92,41 @@ export function Chat() {
         </header>
 
         <main className="scroller motion-safe:scroll-smooth">
-          {chat && (
+          {isLoadingChat && (
+            <div className="column py-4">
+              {chat?.problem ? (
+                <div role="alert">
+                  <p className="text-danger">{explainProblem(chat.problem.code, "OmniChat")}</p>
+                  <button type="button" className="button-text -ml-2.5" onClick={() => openChat(chat.id)}>
+                    <Icon name="retry" />
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <p className="text-muted motion-safe:animate-pulse">Loading this chat…</p>
+              )}
+            </div>
+          )}
+          {chat?.turns && (
             <Conversation
               key={chat.id}
-              chat={chat}
+              title={chat.title}
+              turns={chat.turns}
               onAskAgain={() => (model && apiKey ? askAgain(chat, model, apiKey) : editKey())}
               onEditKey={editKey}
               onPickModel={() => setIsPickingModel(true)}
             />
           )}
-          {keys && !chat && <Welcome keys={keys} modelName={model?.name} onEditKey={editKey} />}
+          {keys && !chat && !isLoadingChat && <Welcome keys={keys} modelName={model?.name} onEditKey={editKey} />}
         </main>
 
+        <div className="column">
+          <ServerNotice />
+        </div>
         <Composer
           model={model}
           draft={draft}
+          isReady={!isLoadingChat}
           isWriting={isWriting}
           messageBoxRef={messageBoxRef}
           onDraftChange={setDraft}
@@ -117,6 +152,15 @@ export function Chat() {
           }}
         />
       )}
+      {chatToDelete && (
+        <DeleteDialog
+          chat={chatToDelete}
+          onClose={() => {
+            setChatToDelete(null);
+            messageBoxRef.current?.focus();
+          }}
+        />
+      )}
       {keyDialog && (
         <KeyDialog
           initialProvider={keyDialog.provider}
@@ -131,14 +175,14 @@ export function Chat() {
 }
 
 type ConversationProps = {
-  chat: ChatData;
+  title: string;
+  turns: Turn[];
   onAskAgain: () => void;
   onEditKey: (provider: ProviderId) => void;
   onPickModel: () => void;
 };
 
-function Conversation({ chat, onAskAgain, onEditKey, onPickModel }: ConversationProps) {
-  const { title, turns } = chat;
+function Conversation({ title, turns, onAskAgain, onEditKey, onPickModel }: ConversationProps) {
   const lastTurnRef = useRef<HTMLLIElement>(null);
   const isOpenRef = useRef(false);
 
@@ -159,7 +203,7 @@ function Conversation({ chat, onAskAgain, onEditKey, onPickModel }: Conversation
           const isLast = index === turns.length - 1;
           return (
             <TurnItem
-              key={index}
+              key={turn.id}
               ref={isLast ? lastTurnRef : undefined}
               turn={turn}
               isLast={isLast}

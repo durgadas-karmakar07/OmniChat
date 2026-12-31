@@ -4,8 +4,37 @@ version = "0.1.0"
 description = "OmniChat API"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.20.1",
     "anthropic>=2.25.0",
+    "asyncpg>=0.32.0",
+    "certifi>=2026.11.20",
     "fastapi>=0.165.0",
+    "firebase-admin>=7.8.0",
     "openai>=3.60.0",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn>=0.55.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# Besides the default rules: sorted imports, modern syntax and common mistakes.
+extend-select = ["I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+# The folder "alembic" holds the migrations. An import with this name means the library.
+known-third-party = ["alembic"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.16.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
 ]

@@ -169,8 +169,40 @@
     text-align: left;
   }
 
-  .sidebar-item:is(:hover, [aria-current]) {
+  .sidebar-item:hover {
     background: var(--side-raised);
+  }
+
+  /* A chat in the list, with the button that deletes it at the end of the line. */
+  .chat-row {
+    display: flex;
+    border-radius: 0.625rem;
+  }
+
+  .chat-row:is(:hover, :has([aria-current])) {
+    background: var(--side-raised);
+  }
+
+  .chat-row .sidebar-item {
+    min-width: 0;
+    background: none;
+  }
+
+  /* With a mouse, only the chat under the cursor shows its button. */
+  @media (hover: hover) {
+    .chat-row:not(:hover) .button-icon:not(:focus-visible) {
+      opacity: 0;
+    }
+  }
+
+  .account {
+    display: flex;
+    align-items: baseline;
+    margin-top: 0.75rem;
+    border-top: 1px solid var(--side-raised);
+    padding: 0.5rem 0 0 0.6rem;
+    color: var(--side-muted);
+    font-size: 0.9375rem;
   }
 
   .scroller {
@@ -261,6 +293,42 @@
     }
   }
 
+  /* The form needs more height than the welcome text, so the heading above it is smaller. */
+  .sign-in .display {
+    font-size: clamp(2.25rem, min(5cqw, 8cqh), 4rem);
+  }
+
+  /* The word "or" with a line on both sides. */
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-block: 0.6rem;
+    color: var(--muted);
+  }
+
+  .divider::before,
+  .divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+
+  /* Usually this is over so quickly that a text would only flicker. */
+  .loading-page {
+    display: grid;
+    place-items: center;
+    height: 100dvh;
+    color: var(--muted);
+    animation: appear 0.3s 0.7s both;
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
   .wordmark,
   .display {
     font-stretch: 115%;
@@ -272,6 +340,15 @@
   .display {
     font-size: clamp(2.5rem, min(6.5cqw, 10.5cqh), 5.5rem);
     text-wrap: balance;
+  }
+
+  .notice {
+    margin-block: 0.75rem;
+    border: 1px solid var(--brass-line);
+    border-radius: 0.75rem;
+    background: var(--sheet);
+    padding: 0.6rem 0.9rem 0.45rem;
+    line-height: 1.4;
   }
 
   /* ------------------------------------------------------------

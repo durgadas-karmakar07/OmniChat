@@ -1,6 +1,8 @@
 /** Talks to the OmniChat backend. */
 
+import { getToken } from "@/lib/auth";
 import type { ProviderId } from "@/lib/providers";
+import { createStore } from "@/lib/store";
 
 export type Model = {
   id: string;
@@ -32,34 +34,86 @@ function getApiUrl(): string {
   throw new ApiError("no_server");
 }
 
+/** When the backend last replied. */
+let lastReply = 0;
+/** Set while someone waits for the backend, so that everyone waits for the same reply. */
+let waking: Promise<void> | undefined;
+
+const sleepStore = createStore(() => false);
+
+/** True while a backend that was asleep is starting. The page then explains the wait. */
+export const useServerIsStarting = sleepStore.useValue;
+
 /**
- * Start the backend if it is asleep.
+ * Wait until the backend is awake.
  *
- * A free host stops a server that nobody uses, and needs about a minute to start it again.
- * Calling this when the page opens makes use of the time people need to find their key.
+ * A free host stops a server that nobody has used for 15 minutes. The next request starts it
+ * again, but until it runs, a minute or two later, the host turns all requests away.
  */
-export async function wakeServer(): Promise<void> {
+export function wakeServer(): Promise<void> {
+  waking ??= waitForReply().finally(() => {
+    waking = undefined;
+    sleepStore.set(false);
+  });
+  return waking;
+}
+
+async function waitForReply() {
+  // It cannot have fallen asleep since then.
+  if (Date.now() - lastReply < 10 * 60_000) return;
+
+  const url = `${getApiUrl()}/health`;
+  const giveUpAt = Date.now() + 3 * 60_000;
+  // A server that is awake replies much sooner than this.
+  const timer = setTimeout(() => sleepStore.set(true), 2500);
   try {
-    await fetch(`${getApiUrl()}/health`);
-  } catch {
-    // The first real request will tell the visitor what is wrong.
+    while (true) {
+      const signal = AbortSignal.timeout(20_000);
+      const response = await fetch(url, { cache: "no-store", signal }).catch(() => undefined);
+      if (response?.ok) {
+        lastReply = Date.now();
+        return;
+      }
+      // Waiting is no use without an internet connection, or for a server on your own computer.
+      const isHopeless = !navigator.onLine || url.startsWith("http://localhost:");
+      if (isHopeless || Date.now() > giveUpAt) throw new ApiError("server_unreachable");
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-/** Send a request with the user's key. Every way it can fail becomes an ApiError. */
-export async function callApi(path: string, key: string, init?: RequestInit): Promise<Response> {
-  const url = getApiUrl() + path;
+/** Fail as soon as the signal is given, even if the promise takes longer. */
+function orAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([promise, aborted]);
+}
+
+type ApiRequest = RequestInit & {
+  /** The key for the AI company, if this request needs one. */
+  key?: string;
+};
+
+/** Send a request as the signed-in user. Every way it can fail becomes an ApiError. */
+export async function callApi(path: string, { key, ...request }: ApiRequest = {}): Promise<Response> {
+  await (request.signal ? orAbort(wakeServer(), request.signal) : wakeServer());
+
   let response: Response;
   try {
-    response = await fetch(url, {
-      ...init,
-      headers: { ...init?.headers, "X-Provider-Key": key },
-    });
+    const headers = new Headers(request.headers);
+    headers.set("Authorization", `Bearer ${await getToken()}`);
+    if (key) headers.set("X-Provider-Key", key);
+    response = await fetch(getApiUrl() + path, { ...request, headers });
   } catch {
-    // fetch fails only when no reply came back, for example when the backend is not running.
+    // No reply came back. The next request finds out first whether the server is awake.
+    lastReply = 0;
     throw new ApiError("server_unreachable");
   }
 
+  lastReply = Date.now();
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
     throw new ApiError(problem?.detail?.code ?? "provider_error", problem?.detail?.message);
@@ -69,7 +123,7 @@ export async function callApi(path: string, key: string, init?: RequestInit): Pr
 
 /** List the chat models that a key can use. This also proves that the key works. */
 export async function fetchModels(provider: ProviderId, key: string): Promise<Model[]> {
-  const response = await callApi(`/api/models?provider=${provider}`, key);
+  const response = await callApi(`/api/models?provider=${provider}`, { key });
   return response.json();
 }
 
@@ -78,6 +132,10 @@ export function explainProblem(code: string, company: string): string {
   switch (code) {
     case "no_server":
       return "This website isn't connected to an OmniChat server yet, so it can't use your key.";
+    case "signed_out":
+      return "The server didn't accept your sign-in. Sign out, then sign in again.";
+    case "chat_not_found":
+      return "This chat is gone. It was probably deleted in another tab or on another device.";
     case "server_unreachable":
       return "The OmniChat server isn't responding. Try again in a minute. If you run OmniChat yourself, check that the backend is started.";
     case "invalid_key":

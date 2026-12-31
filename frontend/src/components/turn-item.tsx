@@ -42,7 +42,7 @@ export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref
         <div className="mt-2 space-y-4">
           {answer && <Markdown text={answer} />}
           {status === "writing" && !answer && <p className="text-muted motion-safe:animate-pulse">Thinking…</p>}
-          {status === "stopped" && <p className="text-muted">You stopped this answer.</p>}
+          {status === "stopped" && <p className="text-muted">This answer was stopped.</p>}
           {status === "cut_off" && (
             <p className="text-muted">The answer reached its length limit. Ask {model.name} to continue for the rest.</p>
           )}

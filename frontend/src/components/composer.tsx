@@ -9,6 +9,8 @@ import type { ChosenModel } from "@/lib/keys";
 type ComposerProps = {
   model: ChosenModel | null | undefined;
   draft: string;
+  /** False while the open chat is still being loaded. */
+  isReady: boolean;
   isWriting: boolean;
   messageBoxRef: RefObject<HTMLTextAreaElement | null>;
   onDraftChange: (draft: string) => void;
@@ -20,7 +22,8 @@ type ComposerProps = {
 
 /** The box at the bottom: the message, the model that will answer it, and Send. */
 export function Composer(props: ComposerProps) {
-  const { model, draft, isWriting, messageBoxRef, onDraftChange, onSend, onStop, onPickModel, onAddKey } = props;
+  const { model, draft, isReady, isWriting, messageBoxRef } = props;
+  const { onDraftChange, onSend, onStop, onPickModel, onAddKey } = props;
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey) return;
@@ -70,7 +73,7 @@ export function Composer(props: ComposerProps) {
               <Icon name="stop" />
             </button>
           ) : (
-            <button type="button" className="button-primary ml-auto" onClick={onSend} disabled={!draft.trim()}>
+            <button type="button" className="button-primary ml-auto" onClick={onSend} disabled={!isReady || !draft.trim()}>
               Send
               <Icon name="send" />
             </button>
