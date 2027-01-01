@@ -27,8 +27,9 @@
     # People type their API keys into this website. These rules let it talk only to itself and
     # to the addresses in `connect-src`, and keep other websites from showing it in a frame.
     # The Google addresses are for signing in. The one in `frame-src` is the `authDomain` of
-    # the Firebase project in frontend/src/lib/auth.ts.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://omnichat-api-s3ll.onrender.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://omnichat-a7e72.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    # the Firebase project in frontend/src/lib/auth.ts, and the one in `img-src` has the photos
+    # of Google accounts.
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lh3.googleusercontent.com; connect-src 'self' https://omnichat-api-s3ll.onrender.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://omnichat-a7e72.firebaseapp.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
 
