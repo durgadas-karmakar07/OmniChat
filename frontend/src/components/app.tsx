@@ -7,14 +7,14 @@ import { Earth } from "@/components/earth";
 import { SignIn } from "@/components/sign-in";
 import { wakeServer } from "@/lib/api";
 import { useUser } from "@/lib/auth";
-import { isChatOpen, useChats } from "@/lib/chats";
 import { useChosenModel } from "@/lib/keys";
 import { getProvider } from "@/lib/providers";
+import { useScreen } from "@/lib/screen";
 
 /** Shows the chat to people who are signed in, and the sign-in screen to everyone else. */
 export function App() {
   const user = useUser();
-  const chats = useChats();
+  const screen = useScreen();
   const providerId = useChosenModel()?.provider;
 
   useEffect(() => {
@@ -31,10 +31,9 @@ export function App() {
 
   if (user === undefined) return <p className="loading-page">Loading…</p>;
 
-  const screen = !user ? "sign-in" : chats && isChatOpen(chats) ? "chat" : "start";
   return (
     <>
-      <Earth screen={screen} pin={user ? pin : undefined} />
+      <Earth screen={user ? screen : "sign-in"} pin={user ? pin : undefined} />
       {user ? <Chat user={user} /> : <SignIn />}
     </>
   );

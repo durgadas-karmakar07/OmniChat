@@ -7,9 +7,10 @@ import { Icon } from "@/components/icons";
 import { Wordmark } from "@/components/wordmark";
 import { ApiError } from "@/lib/api";
 import { signOut } from "@/lib/auth";
-import { openChat, type Chat, type Chats } from "@/lib/chats";
+import type { Chat, Chats } from "@/lib/chats";
 import type { Keys } from "@/lib/keys";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
+import { goToChat, useScreen } from "@/lib/screen";
 
 type SidebarProps = {
   user: User;
@@ -28,6 +29,7 @@ const closesSidebar = { popoverTarget: "sidebar", popoverTargetAction: "hide" } 
 /** The list of chats, the saved keys and the account. It is hidden until "Open menu" calls it. */
 export function Sidebar({ user, chats, keys, onStartChat, onEditKey, onDeleteChat }: SidebarProps) {
   const connected = PROVIDERS.filter(({ id }) => keys[id]);
+  const isUsageOpen = useScreen() === "usage";
 
   return (
     <aside id="sidebar" popover="auto" aria-label="Chats and keys" className="sidebar">
@@ -43,9 +45,19 @@ export function Sidebar({ user, chats, keys, onStartChat, onEditKey, onDeleteCha
         <Icon name="plus" />
         New chat
       </button>
+      {/* Only a button can have a popoverTarget, so this link closes the sidebar itself. */}
+      <a
+        href="#usage"
+        className="sidebar-item shrink-0"
+        aria-current={isUsageOpen ? "page" : undefined}
+        onClick={({ currentTarget }) => currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+      >
+        <Icon name="usage" />
+        Usage
+      </a>
 
       <nav aria-label="Chats" className="-mx-1 mt-3 min-h-28 flex-1 overflow-y-auto px-1">
-        {chats && <ChatList chats={chats} onDeleteChat={onDeleteChat} />}
+        {chats && <ChatList chats={chats} openId={isUsageOpen ? null : chats.openId} onDeleteChat={onDeleteChat} />}
       </nav>
 
       <section aria-label="Keys" className="mt-3 border-t border-hairline pt-3">
@@ -82,10 +94,12 @@ export function Sidebar({ user, chats, keys, onStartChat, onEditKey, onDeleteCha
 
 type ChatListProps = {
   chats: Chats;
+  /** The chat on the screen, if there is one. */
+  openId: string | null;
   onDeleteChat: (chat: Chat) => void;
 };
 
-function ChatList({ chats: { all, openId, list }, onDeleteChat }: ChatListProps) {
+function ChatList({ chats: { all, list }, openId, onDeleteChat }: ChatListProps) {
   return (
     <>
       <ul className="space-y-0.5">
@@ -95,7 +109,7 @@ function ChatList({ chats: { all, openId, list }, onDeleteChat }: ChatListProps)
               type="button"
               className="sidebar-item"
               aria-current={chat.id === openId ? "page" : undefined}
-              onClick={() => openChat(chat.id)}
+              onClick={() => goToChat(chat.id)}
               {...closesSidebar}
             >
               <span className="truncate">{chat.title}</span>
