@@ -126,7 +126,8 @@
     align-items: center;
     gap: 0.5rem;
     min-height: 3.5rem;
-    padding-inline: 0.75rem;
+    /* The second value only counts for very large letters on a small phone. */
+    padding-inline: min(0.75rem, 4vw);
   }
 
   .scroller {
@@ -228,7 +229,7 @@
    * ::after below it.
    */
   @media (width >= 48rem) and (height >= 30rem) {
-    .page::after {
+    .page:not([data-screen="usage"])::after {
       content: "";
       flex: 0 1 0;
     }
@@ -275,7 +276,7 @@
       visibility 0.5s;
   }
 
-  .earth[data-screen="chat"] {
+  .earth:is([data-screen="chat"], [data-screen="usage"]) {
     visibility: hidden;
     opacity: 0;
   }
@@ -311,17 +312,30 @@
       height 0.9s cubic-bezier(0.3, 0, 0.1, 1);
   }
 
-  /* A low page, for example above the keyboard of a phone, has no room for it. */
+  /*
+   * A low page, for example above the keyboard of a phone, has no room for it. It waits below
+   * the page then, and only the stars are left.
+   */
   @media (height < 38rem) {
     .earth-disc {
-      display: none;
+      --top: 125dvh;
     }
+  }
+
+  /* Between small letters, a star looks like a dot that belongs to the text. This keeps them apart. */
+  .topbar,
+  .welcome,
+  .footnote,
+  .sign-in :is(h1, p, label, .button-text) {
+    text-shadow:
+      0 0 0.25em var(--paper),
+      0 0 0.25em var(--paper),
+      0 0 0.5em var(--paper);
   }
 
   /* Its upper edge is a little below the message box, which is 7rem high. */
   @media (width >= 48rem) and (height >= 30rem) {
     .earth-disc {
-      display: block;
       --size: 84vw;
       --top: calc(3.5rem + var(--welcome-height) + 7rem + 3.25rem);
       --rise: 35;
@@ -329,7 +343,6 @@
   }
 
   .earth[data-screen="sign-in"] .earth-disc {
-    display: block;
     --size: 150vw;
     --top: 5rem;
     --rise: 40;
@@ -531,6 +544,10 @@
     background: var(--soft);
   }
 
+  .sidebar-item[aria-current] {
+    background: var(--soft);
+  }
+
   .chat-row .sidebar-item {
     min-width: 0;
     background: none;
@@ -582,6 +599,366 @@
   }
 
   /* ------------------------------------------------------------
+   * Usage: how much was spent on the left, and where on the right
+   * ------------------------------------------------------------ */
+
+  .usage {
+    flex: 1;
+    overflow-y: auto;
+    /* At the bottom, room for Netlify's badge. */
+    padding: 0 1rem 6rem;
+    /* No text ends with a single word on a line of its own. */
+    text-wrap: pretty;
+  }
+
+  .usage-columns {
+    display: grid;
+    /* Without the 0, a long choice in large letters would make the page wider than a phone. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    max-width: 43rem;
+    margin-inline: auto;
+  }
+
+  .numbers {
+    transition: opacity 0.2s;
+  }
+
+  /* Those for another time are on their way. If they arrive quickly, nothing fades. */
+  .usage-columns[data-is-old] .numbers {
+    opacity: 0.4;
+    transition-delay: 0.2s;
+  }
+
+  @media (width >= 64rem) {
+    .usage-columns {
+      grid-template-columns: 25rem minmax(0, 1fr);
+      align-items: start;
+      gap: 5rem;
+      max-width: 74rem;
+    }
+  }
+
+  .spending {
+    container-type: inline-size;
+  }
+
+  /* While the list on the right is scrolled, the amount stays in view. */
+  @media (width >= 64rem) and (height >= 42rem) {
+    .spending {
+      position: sticky;
+      top: 0;
+    }
+  }
+
+  /* The longer an amount is, the smaller are its letters, so that it always fits on one line. */
+  .amount {
+    font-size: min(6.5rem, 100cqi / var(--length) / 0.56);
+    font-weight: 600;
+    margin-bottom: -0.1em;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  /* A choice in the middle of a sentence. */
+  .word {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    line-height: 1.35;
+
+    & select {
+      appearance: none;
+      field-sizing: content;
+      max-width: 100%;
+      border-bottom: 2px solid var(--line);
+      padding-right: 1.5em;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+
+    & select:hover {
+      border-color: var(--accent);
+    }
+
+    & option {
+      background: var(--sheet);
+      font-weight: 400;
+    }
+
+    & svg {
+      position: absolute;
+      top: 0.05em;
+      right: 0;
+      pointer-events: none;
+    }
+  }
+
+  /*
+   * The chart. Its first column is for the numbers of the lines and the second one for the days.
+   * Below each other are the label, the columns, and the first and the last day.
+   */
+  .chart {
+    --plot: 9rem;
+
+    display: grid;
+    grid-template: auto var(--plot) auto / auto 1fr;
+    column-gap: 0.6rem;
+    font-size: 0.875rem;
+  }
+
+  .chart > * {
+    grid-column: 2;
+  }
+
+  /* It moves along with the day it is about, but never leaves the chart. */
+  .chart-label {
+    position: relative;
+    left: calc(100% * var(--at));
+    width: fit-content;
+    margin-bottom: 0.2rem;
+    transform: translateX(calc(-100% * var(--at)));
+    white-space: nowrap;
+  }
+
+  .chart .chart-line {
+    grid-area: 2 / 1 / auto / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-self: end;
+    height: 0;
+    margin-bottom: calc(var(--plot) * var(--height));
+    color: var(--muted);
+    line-height: 1;
+    text-align: right;
+
+    & span {
+      translate: 0 -0.4em;
+    }
+
+    &::after {
+      content: "";
+      border-top: 1px solid var(--hairline);
+    }
+  }
+
+  .chart-columns {
+    grid-row: 2;
+    display: flex;
+    border-bottom: 1px solid var(--line);
+
+    /* The place of a day. */
+    & > div {
+      display: flex;
+      flex: 1;
+      align-items: end;
+      justify-content: center;
+      padding-inline: min(1px, 10%);
+    }
+
+    & > div > div {
+      width: 100%;
+      max-width: 1.5rem;
+      border-radius: 4px 4px 0 0;
+      background: var(--accent);
+    }
+
+    &[data-is-read] > div:not([data-active]) {
+      opacity: 0.4;
+    }
+  }
+
+  .chart input {
+    grid-row: 2;
+    z-index: 1;
+    appearance: none;
+    opacity: 0;
+  }
+
+  /*
+   * As wide as a column, so that the browser finds the day that a finger touches.
+   * Two rules, because a browser ignores a whole rule if it doesn't know one of its names.
+   */
+  .chart input::-webkit-slider-thumb {
+    appearance: none;
+    width: calc(100% / var(--columns));
+  }
+
+  .chart input::-moz-range-thumb {
+    width: calc(100% / var(--columns));
+  }
+
+  .chart:has(input:focus-visible) .chart-columns {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+
+  .chart-ends {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0.4rem;
+    color: var(--muted);
+  }
+
+  .switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+
+    & label {
+      display: flex;
+      align-items: center;
+      min-height: 2.75rem;
+      border-radius: 1.375rem;
+      padding: 0.28em 0.8rem 0;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    & label:hover {
+      color: var(--ink);
+    }
+
+    & label:has(:checked) {
+      background: var(--soft);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    & label:has(:focus-visible) {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  .usage-table {
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+
+    & :is(th, td) {
+      border-bottom: 1px solid var(--hairline);
+      padding-block: 0.45rem 0.25rem;
+      font-weight: 400;
+      text-align: right;
+    }
+
+    & th:first-child {
+      text-align: left;
+    }
+
+    & thead {
+      color: var(--muted);
+    }
+  }
+
+  .usage-part {
+    container-type: inline-size;
+  }
+
+  .usage-part + .usage-part {
+    margin-top: 2.5rem;
+  }
+
+  .usage-part h2 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  /* All amounts stand below each other, at the end of the line. */
+  .usage-amount {
+    min-width: min(6.5rem, 30vw);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 1rem;
+    text-align: left;
+  }
+
+  .usage-row > .details {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  /* With enough room, everything is on one line. */
+  @container (width >= 36rem) {
+    .usage-row {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+
+    .usage-row > .details {
+      grid-area: auto;
+    }
+  }
+
+  .usage-chat {
+    display: block;
+    width: calc(100% + 1.5rem);
+    margin-inline: -0.75rem;
+    border-radius: 0.75rem;
+    padding: 0.55rem 0.75rem 0.3rem;
+  }
+
+  .usage-chat:hover {
+    background: var(--soft);
+  }
+
+  details[open] > .button-text > svg {
+    rotate: 180deg;
+  }
+
+  .meters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+    gap: 0.75rem 2rem;
+    margin-top: 0.25rem;
+  }
+
+  .meter-bar {
+    height: 0.5rem;
+    margin-block: 0.1rem 0.35rem;
+    border-radius: 0.25rem;
+    background: var(--hairline);
+    overflow: hidden;
+
+    & > div {
+      height: 100%;
+      border-radius: 0 0.25rem 0.25rem 0;
+      background: var(--accent);
+    }
+  }
+
+  /* The high-contrast colors of Windows take away every background, but these say something. */
+  .chart-columns,
+  .meter-bar {
+    forced-color-adjust: none;
+  }
+
+  .meter strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .meter[data-is-low] {
+    & strong {
+      color: var(--danger);
+    }
+
+    & .meter-bar > div {
+      background: var(--danger);
+    }
+  }
+
+  /* ------------------------------------------------------------
    * Controls: things to press are round, things to fill in are not
    * ------------------------------------------------------------ */
 
@@ -615,6 +992,7 @@
   .button-primary,
   .button-danger,
   .button-quiet {
+    max-width: 100%;
     padding-inline: 1.25rem;
     font-weight: 600;
   }
