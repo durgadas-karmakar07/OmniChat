@@ -21,6 +21,10 @@ export class ApiError extends Error {
   }
 }
 
+export function toApiError(error: unknown): ApiError {
+  return error instanceof ApiError ? error : new ApiError("interrupted");
+}
+
 /**
  * Find out where the backend is.
  *
@@ -116,7 +120,9 @@ export async function callApi(path: string, { key, ...request }: ApiRequest = {}
   lastReply = Date.now();
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
-    throw new ApiError(problem?.detail?.code ?? "provider_error", problem?.detail?.message);
+    // The backend gives every problem a code, except when it doesn't know an address at all.
+    const code = problem?.detail?.code ?? (response.status === 404 ? "old_server" : "provider_error");
+    throw new ApiError(code, problem?.detail?.message);
   }
   return response;
 }
@@ -132,6 +138,8 @@ export function explainProblem(code: string, company: string): string {
   switch (code) {
     case "no_server":
       return "This website isn't connected to an OmniChat server yet, so it can't use your key.";
+    case "old_server":
+      return "The OmniChat server is older than this website and can't do this yet. It works as soon as the server is updated.";
     case "signed_out":
       return "The server didn't accept your sign-in. Sign out, then sign in again.";
     case "chat_not_found":
@@ -149,12 +157,12 @@ export function explainProblem(code: string, company: string): string {
     case "model_not_found":
       return `${company} doesn't offer this model to this key. Choose another model, then try again.`;
     case "rate_limited":
-      return `This key has reached its ${company} limit for now. Wait a minute, then try again.`;
+      return `This key has reached one of its ${company} limits. Wait until the limit resets, or switch to another model.`;
     case "bad_request":
       return `${company} couldn't process this chat. It may be too long for the model. Try another model, or start a new chat.`;
     case "interrupted":
       return "The connection dropped before the answer was finished.";
     default:
-      return `${company} had a problem and couldn't finish this answer. Try again in a moment.`;
+      return `${company} had a problem. Try again in a moment.`;
   }
 }
