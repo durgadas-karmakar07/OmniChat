@@ -11,6 +11,10 @@ class ConversationSummary(BaseModel):
 
     id: UUID
     title: str
+    # Everything the chat ever cost, with answers that were replaced. None if nobody knows.
+    cost_usd: float | None
+    # True if a part of this cost is a guess or is not known.
+    estimated: bool
 
 
 class Turn(BaseModel):
@@ -27,3 +31,6 @@ class Turn(BaseModel):
     problem: str | None
     input_tokens: int | None
     output_tokens: int | None
+    cost_usd: float | None
+    # True if the provider did not count the tokens, so they and the cost are a guess.
+    estimated: bool

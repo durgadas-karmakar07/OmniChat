@@ -4,11 +4,11 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import Row, delete, select
+from sqlalchemy import Row, delete, func, or_, select
 
 from app.core.auth import CurrentUser
 from app.db.conversations import get_turns
-from app.db.models import Conversation
+from app.db.models import Conversation, Usage
 from app.db.session import SessionDep
 from app.schemas.conversations import ConversationSummary, Turn
 
@@ -21,11 +21,20 @@ def chat_not_found() -> HTTPException:
 
 
 @router.get("", response_model=list[ConversationSummary])
-async def list_conversations(user: CurrentUser, session: SessionDep) -> Sequence[Conversation]:
-    """List the user's chats. The one that was used last comes first."""
-    chats = await session.scalars(
-        select(Conversation)
+async def list_conversations(user: CurrentUser, session: SessionDep) -> Sequence[Row]:
+    """List the user's chats with what they cost. The one that was used last comes first."""
+    is_uncertain = func.bool_or(or_(Usage.estimated, Usage.cost_usd.is_(None)))
+    chats = await session.execute(
+        select(
+            Conversation.id,
+            Conversation.title,
+            func.sum(Usage.cost_usd).label("cost_usd"),
+            # A chat in which no answer was counted yet is not uncertain, but simply empty.
+            func.coalesce(is_uncertain.filter(Usage.id.is_not(None)), False).label("estimated"),
+        )
+        .outerjoin(Usage, Usage.conversation_id == Conversation.id)
         .where(Conversation.user_id == user.id)
+        .group_by(Conversation.id)
         .order_by(Conversation.updated_at.desc())
     )
     return chats.all()

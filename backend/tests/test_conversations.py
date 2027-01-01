@@ -4,6 +4,7 @@ import time
 from uuid import uuid4
 
 import httpx2
+import pytest
 
 from app.llm.base import ProviderError
 from tests.helpers import answer, read_events, token
@@ -16,7 +17,15 @@ def test_a_chat_is_saved(sign_in, provider):
     response = browser.ask(chat_id, "What is the  capital of France, please?")
 
     assert [event["type"] for event in read_events(response)] == ["token", "token", "usage", "done"]
-    assert browser.chats() == [{"id": str(chat_id), "title": "What is the capital of France,"}]
+    assert browser.chats() == [
+        {
+            "id": str(chat_id),
+            "title": "What is the capital of France,",
+            # Nobody knows the price of this model.
+            "cost_usd": None,
+            "estimated": True,
+        }
+    ]
     [turn] = browser.turns(chat_id)
     assert turn.pop("id")
     assert turn == {
@@ -30,6 +39,8 @@ def test_a_chat_is_saved(sign_in, provider):
         "problem": None,
         "input_tokens": 12,
         "output_tokens": 3,
+        "cost_usd": None,
+        "estimated": False,
     }
 
 
@@ -169,6 +180,41 @@ def test_only_the_answer_itself_is_saved(sign_in, provider):
 
     [turn] = browser.turns(chat_id)
     assert (turn["question"], turn["answer"]) == ("Good morning", "Good morning!\n")
+
+
+def test_an_emoji_can_arrive_in_two_halves(sign_in, provider):
+    """The database refuses half an emoji. Without help, the whole answer would be lost."""
+    browser, chat_id = sign_in(), uuid4()
+    provider.reply = answer("Good \ud83d", "\ude00 morning \ud83d")
+
+    response = browser.ask(chat_id, "Good morning")
+
+    assert read_events(response)[-1]["type"] == "done"
+    [turn] = browser.turns(chat_id)
+    # The other half of the last one never came. This is the sign for a letter that is broken.
+    assert turn["answer"] == "Good \N{GRINNING FACE} morning \N{REPLACEMENT CHARACTER}"
+    assert (turn["status"], browser.usage()["total"]["answers"]) == ("finished", 1)
+
+
+def test_half_an_emoji_in_a_question(sign_in, provider):
+    """It is left over when another app cuts off a text in the middle of an emoji."""
+    browser, chat_id = sign_in(), uuid4()
+
+    response = browser.ask(chat_id, "Good morning \ud83d", model_name="Demo \ud83d")
+
+    assert read_events(response)[-1]["type"] == "done"
+    [turn] = browser.turns(chat_id)
+    repaired = "Good morning \N{REPLACEMENT CHARACTER}"
+    assert turn["question"] == provider.last_messages[-1]["content"] == repaired
+
+
+@pytest.mark.parametrize("field", ["model", "model_name"])
+def test_a_name_that_is_too_long(sign_in, provider, field):
+    browser = sign_in()
+
+    assert browser.ask(uuid4(), "Hello", **{field: "x" * 301}).status_code == 422
+    assert browser.chats() == []
+    assert browser.ask(uuid4(), "Hello", **{field: "x" * 300}).status_code == 200
 
 
 def test_the_website_may_send_these_requests(api_address):

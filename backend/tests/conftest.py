@@ -1,12 +1,9 @@
 """What the tests share: a running API with a database of its own, users and a provider."""
 
 import asyncio
-import threading
-import time
 from collections.abc import Callable, Iterator
 
 import pytest
-import uvicorn
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pydantic import SecretStr
 from sqlalchemy import NullPool, make_url, text
@@ -23,9 +20,13 @@ settings.database_url = SecretStr(test_url.render_as_string(hide_password=False)
 
 # The app reads the address of the database when it is imported, so this has to come after it.
 from app.db.session import read_address
+from app.llm.anthropic_adapter import AnthropicAdapter
 from app.llm.base import LLMAdapter
+from app.llm.openai_compat import OpenAICompatAdapter
+from app.llm.registry import OPENAI_COMPATIBLE, ProviderId
 from app.main import app
-from tests.helpers import Browser, PretendProvider, google_key
+from app.usage.prices import price_list
+from tests.helpers import PRICES, Browser, PretendProvider, PretendServer, google_key, serve
 
 
 async def create_test_database() -> None:
@@ -43,18 +44,8 @@ async def create_test_database() -> None:
 def api_address() -> Iterator[str]:
     """Start the API. It is a real server, so that a test can also hang up on it."""
     asyncio.run(create_test_database())
-    server = uvicorn.Server(uvicorn.Config(app, port=0, log_level="warning"))
-    thread = threading.Thread(target=server.run)
-    thread.start()
-    while not server.started:
-        assert thread.is_alive(), "The API could not start. The reason is in the output."
-        time.sleep(0.05)
-
-    port = server.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}"
-
-    server.should_exit = True
-    thread.join()
+    with serve(app) as address:
+        yield address
 
 
 @pytest.fixture(autouse=True)
@@ -66,6 +57,12 @@ def google_public_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "google.oauth2.id_token._fetch_certs", lambda *_: {"test": public_key.decode()}
     )
+
+
+@pytest.fixture(autouse=True)
+def fixed_prices(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Count with a few prices that stay the same."""
+    monkeypatch.setitem(price_list, "usd_per_million_tokens", PRICES)
 
 
 @pytest.fixture
@@ -91,4 +88,29 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> PretendProvider:
         return pretend
 
     monkeypatch.setattr("app.api.chat.get_adapter", get_adapter)
+    return pretend
+
+
+@pytest.fixture(scope="session")
+def pretend_server() -> Iterator[tuple[PretendServer, str]]:
+    pretend = PretendServer()
+    with serve(pretend) as address:
+        yield pretend, address
+
+
+@pytest.fixture
+def company(
+    pretend_server: tuple[PretendServer, str], monkeypatch: pytest.MonkeyPatch
+) -> PretendServer:
+    """Let a local server play all companies. The real adapters talk to it."""
+    pretend, address = pretend_server
+
+    async def get_adapter(provider: ProviderId) -> LLMAdapter:
+        if provider == "anthropic":
+            return AnthropicAdapter(address)
+        return OpenAICompatAdapter(**OPENAI_COMPATIBLE[provider] | {"base_url": address})
+
+    monkeypatch.setattr("app.api.chat.get_adapter", get_adapter)
+    monkeypatch.setattr("app.api.models.get_adapter", get_adapter)
+    monkeypatch.setattr("app.usage.account.get_adapter", get_adapter)
     return pretend

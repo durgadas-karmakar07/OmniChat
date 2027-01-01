@@ -3,6 +3,7 @@
 import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import aclosing
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from anyio import CancelScope
@@ -14,16 +15,19 @@ from app.api.conversations import chat_not_found
 from app.core.auth import CurrentUser
 from app.db.conversations import save_answer, save_question
 from app.db.session import SessionDep
-from app.llm.base import ProviderError
+from app.llm.base import Attempt, ProviderError
 from app.llm.registry import get_adapter
 from app.schemas.chat import ChatRequest
+from app.usage.limits import Limit
+from app.usage.prices import count_usage
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
 def sse_event(payload: Mapping[str, Any]) -> str:
     """Format one Server-Sent Event: a data line followed by a blank line."""
-    return f"data: {json.dumps(payload)}\n\n"
+    # Amounts of money are Decimals, which JSON does not know.
+    return f"data: {json.dumps(payload, default=float)}\n\n"
 
 
 def to_messages(earlier: Sequence[Row], new_question: str) -> list[dict[str, str]]:
@@ -55,51 +59,83 @@ async def chat_stream(
     if saved is None:
         raise chat_not_found()
     answer_id, earlier = saved
+    messages = to_messages(earlier, request.question)
 
     try:
         # This waits until the provider accepts the question, so an error such as an
         # invalid key can still be sent with a proper HTTP status code.
         chunks = await adapter.stream(
             model=request.model,
-            messages=to_messages(earlier, request.question),
+            messages=messages,
             api_key=x_provider_key,
         )
     except ProviderError as error:
-        await save_answer(user, answer_id, "", status="failed", problem=error.code)
+        await save_answer(
+            user,
+            request,
+            answer_id,
+            "",
+            usage=None,
+            limits=error.limits,
+            seen_at=datetime.now(UTC),
+            status="failed",
+            problem=error.code,
+        )
         raise
 
     async def events() -> AsyncIterator[str]:
         # From here on, status 200 has already been sent. An error can only reach
         # the browser as an event inside the stream.
         text = ""
+        # What the provider bills. It stays None if the provider does not say it in time.
+        attempts: list[Attempt] | None = None
+        limits: Sequence[Limit] = ()
+        seen_at = datetime.now(UTC)
         # This is how it ended if nothing else becomes known, because the browser left.
         result: dict[str, Any] = {"status": "stopped"}
         last_event: Mapping[str, Any] = {}
         try:
             async with aclosing(chunks):
                 async for chunk in chunks:
-                    if chunk["type"] == "done":
-                        last_event = chunk
-                        result |= {"status": chunk["reason"], "answered_by": chunk["answered_by"]}
-                        if chunk["reason"] == "refused":
-                            # What came before a refusal is incomplete and should not be used.
-                            text = ""
-                        break
                     if chunk["type"] == "token":
                         text += chunk["text"]
+                        yield sse_event(chunk)
+                    elif chunk["type"] == "limits":
+                        limits = chunk["limits"]
+                    elif chunk["type"] == "usage":
+                        attempts = chunk["attempts"]
                     else:
-                        result |= {"input_tokens": chunk["input"], "output_tokens": chunk["output"]}
-                    yield sse_event(chunk)
+                        last_event = chunk
+                        result |= {"status": chunk["reason"], "answered_by": chunk["answered_by"]}
+                        break
         except ProviderError as error:
             last_event = {"type": "error", "code": error.code, "message": error.message}
             result |= {"status": "failed", "problem": error.code}
+            limits = error.limits or limits
         finally:
+            usage = None
+            # A provider that fails before the first word does not bill anything.
+            if text or result["status"] != "failed":
+                usage = count_usage(request.provider, request.model, messages, text, attempts)
+            if result["status"] == "refused":
+                # What came before a refusal is incomplete and should not be used.
+                text = ""
             # When someone presses Stop or closes the page, this function is cancelled. The
             # shield lets it save what was written until then.
             with CancelScope(shield=True):
-                await save_answer(user, answer_id, text, **result)
+                await save_answer(user, request, answer_id, text, usage, limits, seen_at, **result)
 
         # The browser hears that the answer has ended when it is safe in the database.
+        if usage and last_event["type"] == "done":
+            yield sse_event(
+                {
+                    "type": "usage",
+                    "input": usage["input_tokens"],
+                    "output": usage["output_tokens"],
+                    "cost_usd": usage["cost_usd"],
+                    "estimated": usage["estimated"],
+                }
+            )
         yield sse_event(last_event)
 
     return StreamingResponse(events(), media_type="text/event-stream")
