@@ -8,6 +8,7 @@ import { Markdown } from "@/components/markdown";
 import { ModelName } from "@/components/model-name";
 import { explainProblem } from "@/lib/api";
 import type { Turn } from "@/lib/chats";
+import { useMoney } from "@/lib/money";
 import { getProvider, type ProviderId } from "@/lib/providers";
 
 type TurnItemProps = {
@@ -24,6 +25,7 @@ type TurnItemProps = {
 export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref }: TurnItemProps) {
   const { question, model, status, usage, answeredBy, problem } = turn;
   const provider = getProvider(model.provider);
+  const money = useMoney();
   // When text arrives faster than the page can draw it, this skips some of the steps.
   const answer = useDeferredValue(turn.answer);
 
@@ -86,9 +88,15 @@ export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref
                 Choose another model
               </button>
             )}
+            {problem?.code === "rate_limited" && (
+              <a href="#usage" className="button-text">
+                See your limits
+              </a>
+            )}
             {usage && (
               <p className="ml-auto pl-3 text-sm text-muted">
                 {usage.input.toLocaleString()} tokens read, {usage.output.toLocaleString()} written
+                {usage.cost_usd != null && money && `, ${money.format(usage.cost_usd, usage.estimated)}`}
               </p>
             )}
           </footer>
