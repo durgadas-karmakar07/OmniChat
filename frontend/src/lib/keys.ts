@@ -79,3 +79,11 @@ export function useChosenModel(): ChosenModel | null | undefined {
   const provider = PROVIDERS.find(({ id }) => keys[id]);
   return provider ? { ...provider.firstModel, provider: provider.id } : null;
 }
+
+/** False only if this model is known not to see photos. */
+export function useCanSeePhotos(model: ChosenModel | null | undefined): boolean {
+  const lists = useModelLists();
+  const list = model && lists?.[model.provider];
+  const listed = Array.isArray(list) ? list.find(({ id }) => id === model?.id) : undefined;
+  return (listed ?? model)?.sees_photos !== false;
+}
