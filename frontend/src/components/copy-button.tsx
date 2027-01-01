@@ -4,8 +4,14 @@ import { useState } from "react";
 
 import { Icon } from "@/components/icons";
 
+type CopyButtonProps = {
+  /** What it copies, for people who can't see what the button is next to. */
+  what?: string;
+  getText: () => string;
+};
+
 /** Copies text, and says so for a moment. The text is only looked up when it is needed. */
-export function CopyButton({ getText }: { getText: () => string }) {
+export function CopyButton({ what, getText }: CopyButtonProps) {
   const [result, setResult] = useState<"Copied" | "Couldn't copy" | null>(null);
 
   async function copy() {
@@ -22,6 +28,7 @@ export function CopyButton({ getText }: { getText: () => string }) {
     <button type="button" className="button-text" onClick={copy}>
       <Icon name={result === "Copied" ? "check" : "copy"} />
       <span aria-live="polite">{result ?? "Copy"}</span>
+      {what && !result && <span className="sr-only">{what}</span>}
     </button>
   );
 }
