@@ -1,14 +1,16 @@
 "use client";
 
 import type { User } from "firebase/auth";
+import { useEffect } from "react";
 
 import { ChatsProblem } from "@/components/chats-problem";
 import { Icon } from "@/components/icons";
+import { Portrait } from "@/components/portrait";
 import { Wordmark } from "@/components/wordmark";
 import { ApiError } from "@/lib/api";
-import { signOut } from "@/lib/auth";
 import type { Chat, Chats } from "@/lib/chats";
 import type { Keys } from "@/lib/keys";
+import { loadProfile, useProfile } from "@/lib/profile";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { goToChat, useScreen } from "@/lib/screen";
 
@@ -20,6 +22,7 @@ type SidebarProps = {
   /** Opens the key dialog, for one company if it is given. */
   onEditKey: (provider?: ProviderId) => void;
   onDeleteChat: (chat: Chat) => void;
+  onOpenProfile: () => void;
 };
 
 // The sidebar is a popover, so the browser closes it on Escape and on a click beside it.
@@ -27,9 +30,14 @@ type SidebarProps = {
 const closesSidebar = { popoverTarget: "sidebar", popoverTargetAction: "hide" } as const;
 
 /** The list of chats, the saved keys and the account. It is hidden until "Open menu" calls it. */
-export function Sidebar({ user, chats, keys, onStartChat, onEditKey, onDeleteChat }: SidebarProps) {
+export function Sidebar({ user, chats, keys, onStartChat, onEditKey, onDeleteChat, onOpenProfile }: SidebarProps) {
   const connected = PROVIDERS.filter(({ id }) => keys[id]);
   const isUsageOpen = useScreen() === "usage";
+  const profile = useProfile(user);
+
+  useEffect(() => {
+    void loadProfile();
+  }, []);
 
   return (
     <aside id="sidebar" popover="auto" aria-label="Chats and keys" className="sidebar">
@@ -45,16 +53,6 @@ export function Sidebar({ user, chats, keys, onStartChat, onEditKey, onDeleteCha
         <Icon name="plus" />
         New chat
       </button>
-      {/* Only a button can have a popoverTarget, so this link closes the sidebar itself. */}
-      <a
-        href="#usage"
-        className="sidebar-item shrink-0"
-        aria-current={isUsageOpen ? "page" : undefined}
-        onClick={({ currentTarget }) => currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
-      >
-        <Icon name="usage" />
-        Usage
-      </a>
 
       <nav aria-label="Chats" className="-mx-1 mt-3 min-h-28 flex-1 overflow-y-auto px-1">
         {chats && <ChatList chats={chats} openId={isUsageOpen ? null : chats.openId} onDeleteChat={onDeleteChat} />}
@@ -78,13 +76,21 @@ export function Sidebar({ user, chats, keys, onStartChat, onEditKey, onDeleteCha
         </button>
       </section>
 
-      <section aria-label="Account" className="mt-3 flex items-center border-t border-hairline pt-3 pl-3">
-        <p className="min-w-0 flex-1 truncate pt-[0.2em]" title={user.email ?? undefined}>
-          {user.email}
-        </p>
-        <button type="button" className="button-text shrink-0" onClick={() => void signOut()}>
-          Sign out
+      <section aria-label="Account" className="mt-3 flex items-center gap-1 border-t border-hairline pt-3">
+        <button type="button" className="sidebar-item min-w-0 flex-1" title="Open your profile" onClick={onOpenProfile} {...closesSidebar}>
+          <Portrait profile={profile} />
+          <span className="truncate">{profile.name}</span>
         </button>
+        {/* Only a button can have a popoverTarget, so this link closes the sidebar itself. */}
+        <a
+          href="#usage"
+          className="button-text shrink-0"
+          aria-current={isUsageOpen ? "page" : undefined}
+          onClick={({ currentTarget }) => currentTarget.closest<HTMLElement>("[popover]")?.hidePopover()}
+        >
+          <Icon name="usage" />
+          Usage
+        </a>
       </section>
 
       <p className="mt-1 pl-3 text-sm text-muted">Earth pictures: NASA Earth Observatory</p>

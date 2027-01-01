@@ -8,6 +8,8 @@ import { chooseModel, loadModels, useChosenModel, useKeys, useModelLists, type C
 import { PROVIDERS } from "@/lib/providers";
 
 type ModelPickerProps = {
+  /** True if the question has photos. Then the list says which models can't see them. */
+  hasPhoto: boolean;
   onAddKey: () => void;
   /** Called however the dialog is closed. */
   onClose: () => void;
@@ -16,7 +18,7 @@ type ModelPickerProps = {
 const optionId = ({ provider, id }: ChosenModel) => `model-${provider}-${id}`;
 
 /** Lists every model that the saved keys unlock, with a search box on top. */
-export function ModelPicker({ onAddKey, onClose }: ModelPickerProps) {
+export function ModelPicker({ hasPhoto, onAddKey, onClose }: ModelPickerProps) {
   const keys = useKeys();
   const lists = useModelLists();
   const chosen = useChosenModel();
@@ -125,6 +127,9 @@ export function ModelPicker({ onAddKey, onClose }: ModelPickerProps) {
                   onClick={() => choose(model)}
                 >
                   <span className="wrap-anywhere">{model.name}</span>
+                  {hasPhoto && model.sees_photos === false && (
+                    <span className="ml-auto shrink-0 text-sm text-muted">Can&apos;t see photos</span>
+                  )}
                   {isChosen && <Icon name="check" />}
                 </div>
               );

@@ -6,6 +6,7 @@ import { CopyButton } from "@/components/copy-button";
 import { Icon } from "@/components/icons";
 import { Markdown } from "@/components/markdown";
 import { ModelName } from "@/components/model-name";
+import { Question } from "@/components/question";
 import { explainProblem } from "@/lib/api";
 import type { Turn } from "@/lib/chats";
 import { useMoney } from "@/lib/money";
@@ -15,15 +16,19 @@ type TurnItemProps = {
   turn: Turn;
   /** Only the last answer of a chat can be asked for again. */
   isLast: boolean;
+  /** True while an answer is being written in this chat. */
+  isWriting: boolean;
+  onEdit: (question: string) => Promise<boolean>;
   onAskAgain: () => void;
   onEditKey: (provider: ProviderId) => void;
   onPickModel: () => void;
   ref?: Ref<HTMLLIElement>;
 };
 
-/** The user's question in a bubble on the right, and below it the answer over the full width. */
-export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref }: TurnItemProps) {
-  const { question, model, status, usage, answeredBy, problem } = turn;
+/** The user's question on the right, and below it the answer over the full width. */
+export function TurnItem(props: TurnItemProps) {
+  const { turn, isLast, isWriting, onEdit, onAskAgain, onEditKey, onPickModel, ref } = props;
+  const { model, status, usage, answeredBy, problem } = turn;
   const provider = getProvider(model.provider);
   const money = useMoney();
   // When text arrives faster than the page can draw it, this skips some of the steps.
@@ -31,10 +36,7 @@ export function TurnItem({ turn, isLast, onAskAgain, onEditKey, onPickModel, ref
 
   return (
     <li ref={ref} className="turn">
-      <p className="question">
-        <span className="sr-only">You: </span>
-        {question}
-      </p>
+      <Question turn={turn} isLast={isLast} canEdit={!isWriting} onEdit={onEdit} onPickModel={onPickModel} />
 
       <article className="answer" aria-busy={status === "writing"}>
         <h2>

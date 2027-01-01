@@ -7,7 +7,16 @@ import type { ProviderId } from "@/lib/providers";
 export type Question = {
   conversation_id: string;
   question_id: string;
+  /** It can be empty if something is attached. */
   question: string;
+  attachment_ids: string[];
+  /** True if the question was sent before with another text. */
+  is_edit: boolean;
+  /**
+   * The questions below a changed one that this tab shows. The server removes only these. If it
+   * has others, it changes nothing and answers "chat_changed".
+   */
+  later_question_ids: string[];
   provider: ProviderId;
   model: string;
   model_name: string;

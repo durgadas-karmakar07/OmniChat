@@ -10,15 +10,18 @@ import { DeleteDialog } from "@/components/delete-dialog";
 import { Icon } from "@/components/icons";
 import { KeyDialog } from "@/components/key-dialog";
 import { ModelPicker } from "@/components/model-picker";
+import { ProfileDialog } from "@/components/profile-dialog";
 import { ServerNotice } from "@/components/server-notice";
 import { Sidebar } from "@/components/sidebar";
 import { TurnItem } from "@/components/turn-item";
 import { Usage } from "@/components/usage";
 import { Wordmark } from "@/components/wordmark";
 import { ApiError, explainProblem } from "@/lib/api";
+import { takeDrafts, useDrafts } from "@/lib/attachments";
 import {
   ask,
   askAgain,
+  editQuestion,
   loadChats,
   openChat,
   stopAnswer,
@@ -26,8 +29,8 @@ import {
   type Chat as ChatData,
   type Turn,
 } from "@/lib/chats";
-import { useChosenModel, useKeys } from "@/lib/keys";
-import { loadRates, useMoney } from "@/lib/money";
+import { useCanSeePhotos, useChosenModel, useKeys } from "@/lib/keys";
+import { loadRates } from "@/lib/money";
 import type { ProviderId } from "@/lib/providers";
 import { goToChat, useScreen } from "@/lib/screen";
 
@@ -36,11 +39,11 @@ export function Chat({ user }: { user: User }) {
   const keys = useKeys();
   const chats = useChats();
   const model = useChosenModel();
-  const money = useMoney();
   const screen = useScreen();
   const [draft, setDraft] = useState("");
   const [keyDialog, setKeyDialog] = useState<{ provider?: ProviderId } | null>(null);
   const [isPickingModel, setIsPickingModel] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [chatToDelete, setChatToDelete] = useState<ChatData | null>(null);
   const messageBoxRef = useRef<HTMLTextAreaElement>(null);
 
@@ -54,6 +57,9 @@ export function Chat({ user }: { user: User }) {
   const lastTurn = chat?.turns?.at(-1);
   const isWriting = lastTurn?.status === "writing";
   const apiKey = model && keys?.[model.provider];
+  const drafts = useDrafts()?.all ?? [];
+  const hasPhoto = drafts.some(({ kind }) => kind === "photo");
+  const canSeePhotos = useCanSeePhotos(model);
 
   function editKey(provider?: ProviderId) {
     setKeyDialog({ provider });
@@ -62,20 +68,36 @@ export function Chat({ user }: { user: User }) {
   function startChat() {
     // The usage screen has no message box, so the start screen has to be there first.
     flushSync(() => goToChat(null));
-    // Ready to type. On a phone this would bring up the keyboard, which hides half of the page.
+    focusMessageBox();
+  }
+
+  /** Ready to type. On a phone this would bring up the keyboard, which hides half of the page. */
+  function focusMessageBox() {
     if (window.matchMedia("(pointer: fine)").matches) messageBoxRef.current?.focus();
   }
 
   function send() {
     const question = draft.trim();
-    if (!question || isWriting || isLoadingChat) return;
+    if ((!question && drafts.length === 0) || isWriting || isLoadingChat) return;
+    // Send is not available either until everything is read, and a model that can see is chosen.
+    if (drafts.some(({ saved }) => !saved) || (hasPhoto && !canSeePhotos)) return;
     if (!model || !apiKey) {
       // The message stays in its box until there is a key to send it with.
       editKey();
       return;
     }
     setDraft("");
-    ask(question, model, apiKey);
+    ask(question, takeDrafts(), model, apiKey);
+  }
+
+  async function edit(chat: ChatData, turnId: string, question: string): Promise<boolean> {
+    if (!model || !apiKey) {
+      editKey();
+      return false;
+    }
+    const isSent = await editQuestion(chat, turnId, question, model, apiKey);
+    if (isSent) focusMessageBox();
+    return isSent;
   }
 
   return (
@@ -99,24 +121,11 @@ export function Chat({ user }: { user: User }) {
               <Icon name="close" />
             </a>
           )}
-          {screen === "start" && (
-            <a href="#usage" className="button-text">
-              Usage
-            </a>
-          )}
           {screen === "chat" && (
-            <>
-              {chat?.cost_usd != null && money && (
-                <a href="#usage" className="button-text tabular-nums" title="What this chat has cost so far">
-                  <span className="sr-only">This chat has cost </span>
-                  {money.format(chat.cost_usd, chat.estimated)}
-                </a>
-              )}
-              <button type="button" className="button-text" onClick={startChat}>
-                <Icon name="plus" />
-                <span className="max-sm:sr-only">New chat</span>
-              </button>
-            </>
+            <button type="button" className="button-text" onClick={startChat}>
+              <Icon name="plus" />
+              <span className="max-sm:sr-only">New chat</span>
+            </button>
           )}
         </div>
       </header>
@@ -128,6 +137,7 @@ export function Chat({ user }: { user: User }) {
         onStartChat={startChat}
         onEditKey={editKey}
         onDeleteChat={setChatToDelete}
+        onOpenProfile={() => setIsProfileOpen(true)}
       />
 
       {screen === "usage" ? (
@@ -154,6 +164,8 @@ export function Chat({ user }: { user: User }) {
               <Conversation
                 key={chat.id}
                 turns={chat.turns}
+                isWriting={isWriting}
+                onEdit={(turnId, question) => edit(chat, turnId, question)}
                 onAskAgain={() => (model && apiKey ? askAgain(chat, model, apiKey) : editKey())}
                 onEditKey={editKey}
                 onPickModel={() => setIsPickingModel(true)}
@@ -189,6 +201,7 @@ export function Chat({ user }: { user: User }) {
 
       {isPickingModel && (
         <ModelPicker
+          hasPhoto={hasPhoto || hasPhotos(chat)}
           onAddKey={() => editKey()}
           onClose={() => {
             setIsPickingModel(false);
@@ -201,6 +214,15 @@ export function Chat({ user }: { user: User }) {
           chat={chatToDelete}
           onClose={() => {
             setChatToDelete(null);
+            messageBoxRef.current?.focus();
+          }}
+        />
+      )}
+      {isProfileOpen && (
+        <ProfileDialog
+          user={user}
+          onClose={() => {
+            setIsProfileOpen(false);
             messageBoxRef.current?.focus();
           }}
         />
@@ -223,16 +245,24 @@ function focus(element: HTMLElement | null) {
   element?.focus();
 }
 
+/** Photos from earlier in a chat go along with every question, so they matter for the next model. */
+function hasPhotos(chat?: ChatData): boolean {
+  return Boolean(chat?.turns?.some(({ attachments }) => attachments.some(({ kind }) => kind === "photo")));
+}
+
 type ConversationProps = {
   turns: Turn[];
+  isWriting: boolean;
+  onEdit: (turnId: string, question: string) => Promise<boolean>;
   onAskAgain: () => void;
   onEditKey: (provider: ProviderId) => void;
   onPickModel: () => void;
 };
 
-function Conversation({ turns, onAskAgain, onEditKey, onPickModel }: ConversationProps) {
+function Conversation({ turns, isWriting, onEdit, onAskAgain, onEditKey, onPickModel }: ConversationProps) {
   const lastTurnRef = useRef<HTMLLIElement>(null);
   const isOpenRef = useRef(false);
+  const lastQuestion = turns.at(-1)?.question;
 
   // Bring each new question to the top once. The answer then grows below it,
   // so the text never moves while someone is reading.
@@ -241,7 +271,8 @@ function Conversation({ turns, onAskAgain, onEditKey, onPickModel }: Conversatio
     const behavior = isOpenRef.current ? "auto" : "instant";
     isOpenRef.current = true;
     lastTurnRef.current?.scrollIntoView({ block: "start", behavior });
-  }, [turns.length]);
+    // A question that was changed counts as new.
+  }, [turns.length, lastQuestion]);
 
   return (
     <ol className="column">
@@ -253,6 +284,8 @@ function Conversation({ turns, onAskAgain, onEditKey, onPickModel }: Conversatio
             ref={isLast ? lastTurnRef : undefined}
             turn={turn}
             isLast={isLast}
+            isWriting={isWriting}
+            onEdit={(question) => onEdit(turn.id, question)}
             onAskAgain={onAskAgain}
             onEditKey={onEditKey}
             onPickModel={onPickModel}

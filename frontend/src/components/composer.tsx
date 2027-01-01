@@ -1,10 +1,16 @@
 "use client";
 
-import type { KeyboardEvent, RefObject } from "react";
+import { useEffect, type KeyboardEvent, type RefObject } from "react";
 
+import { AddMenu } from "@/components/add-menu";
+import { BlindModelNotice } from "@/components/blind-model-notice";
+import { Drafts, Refusals } from "@/components/drafts";
 import { Icon } from "@/components/icons";
 import { ModelName } from "@/components/model-name";
-import type { ChosenModel } from "@/lib/keys";
+import { useDrafts } from "@/lib/attachments";
+import { useDroppedFiles } from "@/lib/dropped-files";
+import { loadModels, useCanSeePhotos, type ChosenModel } from "@/lib/keys";
+import { isSendKey } from "@/lib/send-key";
 
 type ComposerProps = {
   model: ChosenModel | null | undefined;
@@ -20,25 +26,41 @@ type ComposerProps = {
   onAddKey: () => void;
 };
 
-/** The message box: the message, the model that will answer it, and Send. */
+/** The message box: what was added, the message, the model that will answer it, and Send. */
 export function Composer(props: ComposerProps) {
   const { model, draft, isReady, isWriting, messageBoxRef } = props;
   const { onDraftChange, onSend, onStop, onPickModel, onAddKey } = props;
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Enter" || event.shiftKey) return;
-    // While typing Hindi or another language through an input method, Enter picks a word.
-    if (event.nativeEvent.isComposing) return;
-    // Phones have no Shift + Enter, so there Enter adds a line and the button sends.
-    if (window.matchMedia("(pointer: coarse)").matches) return;
+  const { all: drafts, refusals } = useDrafts() ?? { all: [], refusals: [] };
+  const { isDragging } = useDroppedFiles();
+  const hasPhoto = drafts.some(({ kind }) => kind === "photo");
+  const canSeePhotos = useCanSeePhotos(model);
+  const isBlind = hasPhoto && !canSeePhotos;
+  const isComplete = draft.trim() !== "" || drafts.length > 0;
+  const isReading = drafts.some(({ saved }) => !saved);
 
+  useEffect(() => {
+    // The lists say which models can see.
+    if (hasPhoto) loadModels();
+  }, [hasPhoto]);
+
+  function focusMessageBox() {
+    // On a phone this would bring up the keyboard, which hides what was just added.
+    if (window.matchMedia("(pointer: fine)").matches) messageBoxRef.current?.focus();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!isSendKey(event)) return;
     event.preventDefault();
     onSend();
   }
 
   return (
     <div className="column">
-      <div className="composer">
+      <div className="composer" data-is-dragging={isDragging || undefined}>
+        {refusals.length > 0 && <Refusals refusals={refusals} />}
+        {drafts.length > 0 && <Drafts drafts={drafts} />}
+        {isBlind && model && <BlindModelNotice model={model} onPickModel={onPickModel} />}
         <textarea
           ref={messageBoxRef}
           rows={1}
@@ -50,7 +72,8 @@ export function Composer(props: ComposerProps) {
           className="field-sizing-content block min-h-11 w-full resize-none bg-transparent px-3 pt-2.5 pb-1.5 outline-none placeholder:text-muted"
         />
 
-        <div className="mt-1 flex items-center gap-3">
+        <div className="mt-1 flex items-center gap-1">
+          <AddMenu onDone={focusMessageBox} />
           {model === null ? (
             <button type="button" className="button-primary" onClick={onAddKey}>
               <Icon name="key" />
@@ -79,7 +102,7 @@ export function Composer(props: ComposerProps) {
               aria-label="Send"
               title="Send"
               onClick={onSend}
-              disabled={!isReady || !draft.trim()}
+              disabled={!isReady || !isComplete || isReading || isBlind}
             >
               <Icon name="send" />
             </button>
