@@ -4,7 +4,7 @@ People sign in with Firebase, on the website. The browser then sends a token wit
 Only Google can sign such a token, so nobody can make up a token for someone else's account.
 """
 
-from typing import Annotated
+from typing import Annotated, Any
 
 import firebase_admin
 from fastapi import Depends, HTTPException
@@ -32,25 +32,26 @@ firebase_admin.initialize_app(NoCredentials(), {"projectId": settings.firebase_p
 bearer = HTTPBearer(auto_error=False, description="The ID token of a signed-in Firebase user")
 
 
-async def get_current_user(
-    header: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-    session: SessionDep,
-) -> User:
-    """Find the user who sent this request. The first time, they are added to the database."""
+def check_token(token: str) -> dict[str, Any]:
+    """Read who sent a request, or refuse it. Now and then this downloads Google's public keys."""
     try:
-        claims = await run_in_threadpool(
-            # In a thread, because now and then this downloads Google's newest public keys.
-            auth.verify_id_token,
-            header.credentials if header else "",
-            # The clocks of Google and of this server can differ a little.
-            clock_skew_seconds=10,
-        )
+        # The clocks of Google and of this server can differ a little.
+        return auth.verify_id_token(token, clock_skew_seconds=10)
     except (ValueError, auth.InvalidIdTokenError):
         raise HTTPException(
             status_code=401,
             detail={"code": "signed_out", "message": "Sign in to use OmniChat."},
             headers={"WWW-Authenticate": "Bearer"},
         ) from None
+
+
+async def get_current_user(
+    header: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    session: SessionDep,
+) -> User:
+    """Find the user who sent this request. The first time, they are added to the database."""
+    # In a thread, so that a download does not hold up everybody else.
+    claims = await run_in_threadpool(check_token, header.credentials if header else "")
 
     find_user = select(User).where(User.firebase_uid == claims["uid"])
     user = await session.scalar(find_user)
