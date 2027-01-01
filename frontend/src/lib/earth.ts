@@ -1,5 +1,6 @@
 /**
- * Draws the Earth from pictures by NASA, lit by the sun from where it is at this moment.
+ * Draws the Earth from pictures by NASA, lit by the sun from where it is at this moment, in front
+ * of stars that blink.
  *
  * The graphics card does the work. It runs the small program below, a shader, once for every
  * pixel, to find out which place that pixel shows and how much light falls on it.
@@ -26,6 +27,13 @@ const DEGREE = Math.PI / 180;
 /** How far the viewer is from the middle of the Earth. The Earth's own radius is 1. */
 const DISTANCE = 2.6;
 
+/**
+ * After this many seconds, the stars do the same again. Each blinks a whole number of times until
+ * then, so nobody sees a jump. The clock never grows large either: the numbers of a graphics card
+ * have few digits, so after some hours there would be none left for the parts of a second.
+ */
+const STAR_LOOP = 240;
+
 /** Degrees north of the equator and east of Greenwich. South and west are negative. */
 export type Place = { latitude: number; longitude: number };
 
@@ -38,6 +46,8 @@ export type View = {
   center: Place;
   /** The place where the sun is overhead. */
   sun: Place;
+  /** The time for the stars, in seconds. While it stands still, so do they. */
+  clock: number;
   /** True on a light page, where the air around the globe cannot glow. */
   onLight: boolean;
 };
@@ -54,7 +64,11 @@ void main() {
 // and z to the North Pole. Colors are amounts of light, which add up like real light does.
 const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
+precision highp int;
 
+uniform float height;
+uniform float ratio;
+uniform float moment;
 uniform vec2 middle;
 uniform float radius;
 uniform mat3 toEarth;
@@ -72,6 +86,59 @@ const vec3 AIR_AT_NIGHT = vec3(0.02, 0.055, 0.13);
 // Squeeze any amount of light into what a screen can show.
 vec3 expose(vec3 light) {
   return pow(1.0 - exp(-light * 1.5), vec3(1.0 / 2.2));
+}
+
+// Any other number gives a different sky. In this one, hardly any bright star is behind the text
+// of the start screen.
+const int SKY = 1707;
+
+// Three random numbers from 0 to 1. The same input always gives the same ones, on every graphics
+// card. That is why this counts with whole numbers.
+vec3 random(uvec3 seed) {
+  uvec3 n = seed * 1664525u + 1013904223u;
+  for (int round = 0; round < 2; round++) {
+    n.x += n.y * n.z;
+    n.y += n.z * n.x;
+    n.z += n.x * n.y;
+    n ^= n >> 16u;
+  }
+  return vec3(n >> 8u) / 16777216.0;
+}
+
+// The light of the stars. The page is divided into squares, and chance decides whether there is a
+// star in a square, and where. This is done three times, with larger squares for brighter stars.
+// The squares are tilted, because the eye would notice rows and columns.
+vec3 starlight() {
+  // Lengths are in pixels of the page here, so that stars have the same size on every screen.
+  vec2 spot = vec2(gl_FragCoord.x, height - gl_FragCoord.y) / ratio * mat2(0.8, 0.6, -0.6, 0.8);
+  vec3 light = vec3(0);
+  for (int kind = onLight ? 1 : 0; kind < 3; kind++) {
+    float size = float[](20.0, 50.0, 120.0)[kind];
+    float reach = float[](2.0, 4.0, 14.0)[kind];
+    vec2 square = floor(spot / size);
+    uvec3 star = uvec3(ivec3(square, SKY + kind));
+    vec3 dice = random(star);
+    float away = distance(spot, square * size + mix(vec2(reach), vec2(size - reach), dice.xy));
+    if (away > reach || dice.z > float[](0.3, 0.4, 0.4)[kind]) continue;
+
+    // Two waves of different lengths make a rhythm that nobody can predict.
+    vec3 start = random(star + 1000u);
+    vec3 more = random(star + 2000u);
+    vec2 times = floor(mix(vec2(36, 20), vec2(84, 60), more.xy));
+    vec2 waves = sin((moment * times + start.xy) * 2.0 * PI);
+    float blink = mix(0.03, 1.0, smoothstep(-1.1, 1.1, waves.x + waves.y));
+
+    // A star is never narrower than a pixel of the screen. Otherwise it could fall between two.
+    float width = max(float[](0.5, 0.7, 1.0)[kind], 0.6 / ratio);
+    float shape = exp(-0.5 * away * away / (width * width));
+    // The brightest ones have a halo.
+    if (kind == 2) shape += 0.012 * exp(-away / 3.0) * pow(1.0 - away / reach, 2.0);
+
+    // Most are nearly white, and a few are orange or blue.
+    vec3 tint = start.z < 0.1 ? vec3(1.0, 0.68, 0.4) : start.z < 0.2 ? vec3(0.45, 0.66, 1.0) : vec3(0.78, 0.88, 1.0);
+    light += tint * shape * blink * float[](0.16, 0.7, 2.6)[kind] * mix(0.3, 1.0, more.z);
+  }
+  return light;
 }
 
 void main() {
@@ -148,13 +215,15 @@ void main() {
   if (cover < 1.0) {
     // Beside the globe there is only the glow of the air. On a light page, where nothing can
     // glow, it is a haze instead.
-    float height = length(point) - 1.0;
-    float glow = 0.95 * exp(-height / 0.013) + 0.1 * exp(-height / 0.045);
-    vec3 shine = expose((air * airLight * 1.25 + AIR_AT_NIGHT * 0.9) * glow);
+    float altitude = length(point) - 1.0;
+    float glow = 0.95 * exp(-altitude / 0.013) + 0.1 * exp(-altitude / 0.045);
+    vec3 stars = starlight() * max(1.0 - glow, 0.0);
+    vec3 shine = expose((air * airLight * 1.25 + AIR_AT_NIGHT * 0.9) * glow + stars);
     beside = vec4(shine, max(shine.r, max(shine.g, shine.b)));
     if (onLight) {
       beside = vec4(mix(vec3(0.62, 0.8, 1.0), vec3(0.42, 0.68, 1.0), glow), 1);
       beside *= min(glow * 0.75, 1.0) * mix(0.35, 1.0, airLight) * 0.8;
+      beside += vec4(0.08, 0.31, 0.78, 1) * min(length(stars), 1.0) * 0.5 * (1.0 - beside.a);
     }
   }
 
@@ -211,6 +280,9 @@ export async function createEarth(canvas: HTMLCanvasElement, size: keyof typeof 
     return texture;
   });
 
+  const heightOfPage = gl.getUniformLocation(program, "height");
+  const pixelRatio = gl.getUniformLocation(program, "ratio");
+  const moment = gl.getUniformLocation(program, "moment");
   const middle = gl.getUniformLocation(program, "middle");
   const radius = gl.getUniformLocation(program, "radius");
   const toEarth = gl.getUniformLocation(program, "toEarth");
@@ -229,6 +301,9 @@ export async function createEarth(canvas: HTMLCanvasElement, size: keyof typeof 
     }
 
     gl!.viewport(0, 0, width, height);
+    gl!.uniform1f(heightOfPage, height);
+    gl!.uniform1f(pixelRatio, ratio);
+    gl!.uniform1f(moment, (view.clock / STAR_LOOP) % 1);
     gl!.uniform2f(middle, view.x * ratio, height - view.y * ratio);
     gl!.uniform1f(radius, view.radius * ratio);
     gl!.uniformMatrix3fv(toEarth, false, directionsAt(view.center).flat());

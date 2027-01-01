@@ -9,12 +9,12 @@ const SPEED = 1.5;
 
 type EarthProps = {
   /** The screen in front of it. globals.css says where the globe is on each one. */
-  screen: "sign-in" | "start" | "chat";
+  screen: "sign-in" | "start" | "chat" | "usage";
   /** The place to turn to first. Without one, this is the part of the world where the user is. */
   pin?: Place & { label: string };
 };
 
-/** The slowly turning Earth behind the page, with the daylight it has right now. */
+/** The slowly turning Earth behind the page, with the daylight it has right now, and the stars. */
 export function Earth({ screen, pin }: EarthProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const discRef = useRef<HTMLDivElement>(null);
@@ -69,6 +69,8 @@ function startEarth(
   /** The place it turned to last, and how many degrees it has gone on from there. */
   let place: Place = home;
   let turned = 0;
+  /** For how many seconds the stars have been blinking. */
+  let clock = 0;
   let request = 0;
   let previousTime = 0;
   let firstTime = 0;
@@ -86,8 +88,8 @@ function startEarth(
     const { screen, pin } = getGoal();
     const { left, top, width } = disc.getBoundingClientRect();
     const isMoving = time < movesUntil;
-    // There is no room for the globe on a very low page, and no use for it behind a chat.
-    if (!earth || width === 0 || (screen === "chat" && !isMoving)) return;
+    const isHidden = screen === "chat" || screen === "usage";
+    if (!earth || (isHidden && !isMoving)) return;
 
     firstTime ||= time;
     const start = noMotion.matches ? 1 : Math.min((time - firstTime) / 3000, 1);
@@ -103,7 +105,10 @@ function startEarth(
       place = pin ?? home;
       turned = 0;
     }
-    if (!noMotion.matches) turned += seconds * SPEED;
+    if (!noMotion.matches) {
+      turned += seconds * SPEED;
+      clock += seconds;
+    }
     const rise = Number(getComputedStyle(disc).getPropertyValue("--rise"));
     const goal: Place = { latitude: place.latitude - rise, longitude: place.longitude - turned };
     if (!center || noMotion.matches) {
@@ -126,6 +131,7 @@ function startEarth(
       radius: width / 2,
       center: { ...center, longitude: center.longitude + early * 40 },
       sun: { ...sun, longitude: sun.longitude + early * 150 },
+      clock,
       onLight: !darkMode.matches,
     };
     earth.draw(view);
