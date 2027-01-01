@@ -1,6 +1,6 @@
 /**
  * Draws the Earth from pictures by NASA, lit by the sun from where it is at this moment, in front
- * of stars that blink.
+ * of stars that wander and blink.
  *
  * The graphics card does the work. It runs the small program below, a shader, once for every
  * pixel, to find out which place that pixel shows and how much light falls on it.
@@ -28,11 +28,12 @@ const DEGREE = Math.PI / 180;
 const DISTANCE = 2.6;
 
 /**
- * After this many seconds, the stars do the same again. Each blinks a whole number of times until
- * then, so nobody sees a jump. The clock never grows large either: the numbers of a graphics card
- * have few digits, so after some hours there would be none left for the parts of a second.
+ * After this many seconds, an hour, the stars do the same again. Every wave in their movement and
+ * their blinking fits into it a whole number of times, so nobody sees a jump. The clock never grows
+ * large either: the numbers of a graphics card have few digits, so after some hours there would be
+ * none left for the parts of a second.
  */
-const STAR_LOOP = 240;
+const STAR_LOOP = 3600;
 
 /** Degrees north of the equator and east of Greenwich. South and west are negative. */
 export type Place = { latitude: number; longitude: number };
@@ -88,9 +89,9 @@ vec3 expose(vec3 light) {
   return pow(1.0 - exp(-light * 1.5), vec3(1.0 / 2.2));
 }
 
-// Any other number gives a different sky. In this one, hardly any bright star is behind the text
-// of the start screen.
-const int SKY = 1707;
+// Any other number gives a different sky. In this one, hardly any bright star ever wanders behind
+// the headings of the start screen and the sign-in screen.
+const int SKY = 431;
 
 // Three random numbers from 0 to 1. The same input always gives the same ones, on every graphics
 // card. That is why this counts with whole numbers.
@@ -106,8 +107,8 @@ vec3 random(uvec3 seed) {
 }
 
 // The light of the stars. The page is divided into squares, and chance decides whether there is a
-// star in a square, and where. This is done three times, with larger squares for brighter stars.
-// The squares are tilted, because the eye would notice rows and columns.
+// star in a square, and how it wanders in there. This is done three times, with larger squares for
+// brighter stars. The squares are tilted, because the eye would notice rows and columns.
 vec3 starlight() {
   // Lengths are in pixels of the page here, so that stars have the same size on every screen.
   vec2 spot = vec2(gl_FragCoord.x, height - gl_FragCoord.y) / ratio * mat2(0.8, 0.6, -0.6, 0.8);
@@ -118,13 +119,24 @@ vec3 starlight() {
     vec2 square = floor(spot / size);
     uvec3 star = uvec3(ivec3(square, SKY + kind));
     vec3 dice = random(star);
-    float away = distance(spot, square * size + mix(vec2(reach), vec2(size - reach), dice.xy));
-    if (away > reach || dice.z > float[](0.3, 0.4, 0.4)[kind]) continue;
+    if (dice.z > float[](0.3, 0.4, 0.4)[kind]) continue;
+
+    // To the sides and up and down, a slow and a faster wave add up to a path that looks like
+    // chance. No star has the path of another one. Each stays far enough from the border of its
+    // square, because the next square knows nothing about it and would cut it off.
+    vec3 first = random(star + 3000u);
+    vec3 second = random(star + 4000u);
+    vec2 slow = floor(float[](190.0, 115.0, 55.0)[kind] * mix(vec2(1), vec2(2.5), first.xy));
+    vec2 fast = floor(slow * mix(vec2(1.4), vec2(2.3), second.xy));
+    vec2 way = 0.65 * sin((moment * slow + dice.xy) * 2.0 * PI);
+    way += 0.35 * sin((moment * fast + vec2(first.z, second.z)) * 2.0 * PI);
+    float away = distance(spot, (square + 0.5) * size + way * (0.5 * size - reach));
+    if (away > reach) continue;
 
     // Two waves of different lengths make a rhythm that nobody can predict.
     vec3 start = random(star + 1000u);
     vec3 more = random(star + 2000u);
-    vec2 times = floor(mix(vec2(36, 20), vec2(84, 60), more.xy));
+    vec2 times = floor(mix(vec2(540, 300), vec2(1260, 900), more.xy));
     vec2 waves = sin((moment * times + start.xy) * 2.0 * PI);
     float blink = mix(0.03, 1.0, smoothstep(-1.1, 1.1, waves.x + waves.y));
 

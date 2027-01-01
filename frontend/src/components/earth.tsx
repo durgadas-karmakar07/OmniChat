@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 
+import { useAppearance } from "@/lib/appearance";
+import type { Appearance } from "@/lib/appearance-script";
 import { createEarth, findOnPage, findSun, wrap, type Place, type View } from "@/lib/earth";
 
 /** How far the globe turns by itself, in degrees per second. Once around takes four minutes. */
@@ -14,18 +16,21 @@ type EarthProps = {
   pin?: Place & { label: string };
 };
 
+type Goal = EarthProps & { appearance?: Appearance };
+
 /** The slowly turning Earth behind the page, with the daylight it has right now, and the stars. */
 export function Earth({ screen, pin }: EarthProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const discRef = useRef<HTMLDivElement>(null);
   const pinRef = useRef<HTMLParagraphElement>(null);
-  const goalRef = useRef({ screen, pin });
+  const appearance = useAppearance();
+  const goalRef = useRef<Goal>({ screen, pin });
   const wakeRef = useRef(() => {});
 
   useEffect(() => {
-    goalRef.current = { screen, pin };
+    goalRef.current = { screen, pin, appearance };
     wakeRef.current();
-  }, [screen, pin]);
+  }, [screen, pin, appearance]);
 
   useEffect(() => {
     const { wake, stop } = startEarth(canvasRef.current!, discRef.current!, pinRef.current!, () => goalRef.current);
@@ -54,10 +59,10 @@ function startEarth(
   canvas: HTMLCanvasElement,
   disc: HTMLElement,
   pinLabel: HTMLElement,
-  getGoal: () => EarthProps,
+  getGoal: () => Goal,
 ) {
   const noMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const darkMode = window.matchMedia("(prefers-color-scheme: dark)");
+  const darkSystem = window.matchMedia("(prefers-color-scheme: dark)");
   const stopping = new AbortController();
   const { signal } = stopping;
 
@@ -69,7 +74,7 @@ function startEarth(
   /** The place it turned to last, and how many degrees it has gone on from there. */
   let place: Place = home;
   let turned = 0;
-  /** For how many seconds the stars have been blinking. */
+  /** For how many seconds the stars have been moving. */
   let clock = 0;
   let request = 0;
   let previousTime = 0;
@@ -85,7 +90,7 @@ function startEarth(
 
   function drawFrame(time: number) {
     request = 0;
-    const { screen, pin } = getGoal();
+    const { screen, pin, appearance } = getGoal();
     const { left, top, width } = disc.getBoundingClientRect();
     const isMoving = time < movesUntil;
     const isHidden = screen === "chat" || screen === "usage";
@@ -132,7 +137,7 @@ function startEarth(
       center: { ...center, longitude: center.longitude + early * 40 },
       sun: { ...sun, longitude: sun.longitude + early * 150 },
       clock,
-      onLight: !darkMode.matches,
+      onLight: appearance === "day" || (appearance !== "night" && !darkSystem.matches),
     };
     earth.draw(view);
     canvas.dataset.ready = "";
@@ -166,7 +171,7 @@ function startEarth(
 
   const resizing = new ResizeObserver(animate);
   resizing.observe(canvas);
-  darkMode.addEventListener("change", animate, { signal });
+  darkSystem.addEventListener("change", animate, { signal });
   noMotion.addEventListener("change", animate, { signal });
   // Some computers lose the picture while they sleep. Then everything has to be loaded again.
   canvas.addEventListener("webglcontextlost", handleLoss, { signal });
