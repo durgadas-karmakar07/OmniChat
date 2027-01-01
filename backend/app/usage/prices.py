@@ -13,8 +13,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from app.llm.base import Attempt
+from app.llm.base import Attempt, Message
 from app.usage.numbers import MOST_TOKENS
+
+# Every company counts photos in its own way. For the size that the website sends, most of them
+# come to a number between 1,000 and 2,500.
+TOKENS_PER_PHOTO = 1500
 
 price_list = json.loads(
     Path(__file__).with_name("prices.json").read_text("utf-8"),
@@ -30,7 +34,17 @@ def find_price(provider: str, model: str) -> dict[str, Any] | None:
     Models with similar names can have very different prices, so there is no guessing.
     """
     models = price_list["usd_per_million_tokens"].get(provider, {})
-    return models.get(model) or models.get(re.sub(r"-\d{4}-?\d\d-?\d\d$", "", model))
+    return models.get(model) or models.get(without_date(model))
+
+
+def without_date(model: str) -> str:
+    return re.sub(r"-\d{4}-?\d\d-?\d\d$", "", model)
+
+
+def find_sight(provider: str, model: str) -> bool | None:
+    """Look up whether a model can look at photos. None if the list does not know it."""
+    models = price_list["sees_photos"].get(provider, {})
+    return models.get(model, models.get(without_date(model)))
 
 
 def is_deepseek_peak(moment: datetime) -> bool:
@@ -73,7 +87,7 @@ def guess_tokens(text: str) -> int:
 def count_usage(
     provider: str,
     model: str,
-    messages: Sequence[dict[str, str]],
+    messages: Sequence[Message],
     text: str,
     attempts: Sequence[Attempt] | None,
 ) -> dict[str, Any]:
@@ -87,7 +101,9 @@ def count_usage(
     )
     if estimated:
         conversation = "".join(message["content"] for message in messages)
-        attempts = [Attempt(model, guess_tokens(conversation), guess_tokens(text))]
+        photos = sum(len(message.get("photos", ())) for message in messages)
+        read = guess_tokens(conversation) + photos * TOKENS_PER_PHOTO
+        attempts = [Attempt(model, read, guess_tokens(text))]
 
     costs = [cost_of(provider, attempt, datetime.now(UTC)) for attempt in attempts]
     return {

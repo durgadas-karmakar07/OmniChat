@@ -1,10 +1,12 @@
 """What every AI provider looks like to the rest of the backend."""
 
+import json
+import re
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from app.core.text import repair
 from app.usage.limits import Limit, is_not_included, read_refusal, tidy
@@ -22,6 +24,12 @@ ERROR_CODES = {
 # After an error, the SDKs try again by themselves. They may wait this many seconds before that.
 LONGEST_WAIT = 10
 
+# A photo the way it is sent to a company. Words are never as long as this.
+PHOTO_AS_TEXT = re.compile(r"(data:image/\w+;base64,)?[A-Za-z0-9+/]{100,}={0,2}")
+
+# Writes JSON like the SDKs of OpenAI and Anthropic.
+to_json = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
 
 @dataclass(frozen=True)
 class Model:
@@ -29,6 +37,17 @@ class Model:
 
     id: str
     name: str
+    # Whether it can look at photos. None if nobody knows.
+    sees_photos: bool | None = None
+
+
+class Message(TypedDict):
+    """One part of a conversation."""
+
+    role: Literal["system", "user", "assistant"]
+    content: str
+    # JPEGs that belong to this question.
+    photos: NotRequired[list[bytes]]
 
 
 @dataclass(frozen=True)
@@ -99,15 +118,20 @@ class ProviderError(Exception):
 class LLMAdapter(ABC):
     """Talks to one provider and hides how its API differs from the others."""
 
+    # How many photos one request may hold. Above 20, Claude only takes smaller ones.
+    most_photos = 20
+
     @abstractmethod
     async def list_models(self, api_key: str) -> list[Model]:
         """List the chat models this key can use. This also proves that the key works."""
 
     @abstractmethod
     async def stream(
-        self, model: str, messages: list[dict[str, str]], api_key: str
+        self, model: str, messages: list[Message], api_key: str
     ) -> AsyncGenerator[ChatChunk, None]:
         """Send the conversation and return the answer piece by piece.
+
+        An adapter may empty the photos in `messages` as soon as it does not need them any more.
 
         Raises ProviderError straight away if the provider rejects the request,
         or later, from the returned generator, if it fails halfway.
@@ -135,6 +159,23 @@ async def skip_long_wait(response: Any) -> None:
         response.headers["x-should-retry"] = "false"
 
 
+def write_body(fields: Mapping[str, Any]) -> bytes:
+    """Write a request exactly as the SDKs do, but only once.
+
+    They would keep the photos in two more forms until the answer has ended.
+    """
+    # Piece by piece, because a single letter that is not English makes a text up to four times
+    # as large in memory, with all the photos in it.
+    return b"".join([piece.encode() for piece in to_json.iterencode(fields)])
+
+
+def let_go_of_photos(messages: list[Message]) -> None:
+    """Free the memory of photos that have been written. Only their number is needed later."""
+    for message in messages:
+        if "photos" in message:
+            message["photos"] = [b""] * len(message["photos"])
+
+
 def headers_of(reply: Any) -> Mapping[str, str]:
     """Return the headers that came with an answer or an error. A lost connection has none."""
     response = getattr(reply, "response", None)
@@ -142,9 +183,11 @@ def headers_of(reply: Any) -> Mapping[str, str]:
 
 
 def hide_key(text: str, api_key: str) -> str:
-    """Take the key out of a text, and shorten it."""
+    """Take the key and photos out of a text, and shorten it."""
     # Providers mask the key when they repeat it. Do it here too, to be certain.
-    return text.replace(api_key, "your key")[:500]
+    text = text.replace(api_key, "your key")
+    # Some also repeat a photo that they can't read. Nobody can read it as text either.
+    return PHOTO_AS_TEXT.sub("the photo", text)[:500]
 
 
 def to_provider_error(error: Any, api_key: str, limits: Sequence[Limit] = ()) -> ProviderError:
