@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Anek_Devanagari, JetBrains_Mono } from "next/font/google";
+import { appearanceScript } from "@/lib/appearance-script";
 import "./globals.css";
 
 // Anek has matching Latin and Devanagari letters, so an answer that mixes
@@ -34,8 +35,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${anek.variable} ${jetBrainsMono.variable} antialiased`}>
-      <body>{children}</body>
+    // The script below changes this element before React sees it, and that is fine.
+    <html lang="en" className={`${anek.variable} ${jetBrainsMono.variable} antialiased`} suppressHydrationWarning>
+      <body>
+        <script dangerouslySetInnerHTML={{ __html: appearanceScript }} />
+        {children}
+      </body>
     </html>
   );
 }

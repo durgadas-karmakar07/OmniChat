@@ -2,62 +2,46 @@
 
 /* ------------------------------------------------------------
  * Colors: the Earth seen from space. The light theme is its day
- * side and the dark theme is its night side.
+ * side and the dark theme is its night side. Each color has one
+ * value for the day and one for the night.
  * ------------------------------------------------------------ */
 
 :root {
   color-scheme: light dark;
 
-  --paper: #ffffff;
-  --sheet: #ffffff;
-  --soft: #eef3fa;
-  --ink: #0b1a33;
-  --muted: #52627c;
-  --line: #7d8ea9;
-  --hairline: #dce4ef;
-  --accent: #1550c8;
-  --accent-ink: #ffffff;
-  --danger: #b3261e;
-  --backdrop: rgb(8 20 42 / 0.45);
-  --shadow: rgb(16 44 92 / 0.22);
+  --paper: light-dark(#ffffff, #060a13);
+  --sheet: light-dark(#ffffff, #111a2b);
+  --soft: light-dark(#eef3fa, #1b2740);
+  --ink: light-dark(#0b1a33, #e8eff9);
+  --muted: light-dark(#52627c, #9dabc3);
+  --line: light-dark(#7d8ea9, #637699);
+  --hairline: light-dark(#dce4ef, #232f47);
+  --accent: light-dark(#1550c8, #8fc1ff);
+  --accent-ink: light-dark(#ffffff, #04142e);
+  --danger: light-dark(#b3261e, #ffb1a6);
+  --backdrop: light-dark(rgb(8 20 42 / 0.45), rgb(2 4 9 / 0.65));
+  --shadow: light-dark(rgb(16 44 92 / 0.22), rgb(0 0 0 / 0.6));
 
-  --bubble: #dfeafd;
-  --sky: linear-gradient(#ffffff, #dbe9fb);
+  --bubble: light-dark(#dfeafd, #1a3766);
+  --sky: linear-gradient(light-dark(#ffffff, transparent), light-dark(#dbe9fb, transparent));
 
   /* The part above the message box on a wide start screen. */
   --welcome-height: max(10.5rem, 30dvh - 2rem);
 
-  --code-comment: #5a6a84;
-  --code-keyword: #1550c8;
-  --code-string: #0d6b56;
-  --code-value: #b0361a;
-  --code-name: #6a3fb5;
+  --code-comment: light-dark(#5a6a84, #8b9bb8);
+  --code-keyword: light-dark(#1550c8, #8fc1ff);
+  --code-string: light-dark(#0d6b56, #8fdcc0);
+  --code-value: light-dark(#b0361a, #ffb1a6);
+  --code-name: light-dark(#6a3fb5, #cdb7ff);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #060a13;
-    --sheet: #111a2b;
-    --soft: #1b2740;
-    --ink: #e8eff9;
-    --muted: #9dabc3;
-    --line: #637699;
-    --hairline: #232f47;
-    --accent: #8fc1ff;
-    --accent-ink: #04142e;
-    --danger: #ffb1a6;
-    --backdrop: rgb(2 4 9 / 0.65);
-    --shadow: rgb(0 0 0 / 0.6);
+/* The choice in the profile. appearance-script.ts sets it before the page is drawn. */
+:root[data-appearance="day"] {
+  color-scheme: light;
+}
 
-    --bubble: #1a3766;
-    --sky: none;
-
-    --code-comment: #8b9bb8;
-    --code-keyword: #8fc1ff;
-    --code-string: #8fdcc0;
-    --code-value: #ffb1a6;
-    --code-name: #cdb7ff;
-  }
+:root[data-appearance="night"] {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -161,15 +145,41 @@
     border-radius: 1.75rem;
     background: var(--sheet);
     padding: 0.6rem;
+    /* Only matters on a small phone with an open keyboard, when a lot was added. */
+    max-height: calc(100dvh - 7.5rem);
+    overflow-y: auto;
   }
 
   .composer:focus-within {
     border-color: var(--accent);
   }
 
+  .composer[data-is-dragging] {
+    border-color: var(--accent);
+    outline: 2px dashed var(--accent);
+    outline-offset: 3px;
+  }
+
+  /* What was added is in one row, so that the message box grows only once. */
+  .drafts {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding: 0.15rem 0.15rem 0.4rem;
+  }
+
+  .drafts .attachment {
+    flex-shrink: 0;
+    max-width: 15rem;
+  }
+
   /* The message box grows with the message, as long as the line below still fits on the page. */
   .composer textarea {
     max-height: min(40dvh, 100dvh - 12rem);
+  }
+
+  .composer:has(.drafts) textarea {
+    max-height: min(30dvh, max(2.75rem, 100dvh - 24rem));
   }
 
   /*
@@ -530,6 +540,36 @@
     text-align: left;
   }
 
+  /* The photo of the user, or the first letter of their name. */
+  .portrait {
+    display: inline-grid;
+    flex-shrink: 0;
+    place-items: center;
+    /* The button around it moves its text down, and this moves the photo back. */
+    margin-top: -0.28em;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+    line-height: 1;
+    overflow: hidden;
+
+    &[data-is-large] {
+      margin-top: 0;
+      width: 5rem;
+      height: 5rem;
+      font-size: 2.25rem;
+    }
+
+    & img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
   .sidebar-item:hover {
     background: var(--soft);
   }
@@ -594,8 +634,174 @@
     white-space: pre-wrap;
   }
 
+  .question-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.25rem;
+    color: var(--muted);
+  }
+
+  .question-actions .button-text:disabled {
+    opacity: 0.5;
+  }
+
+  .question-editor {
+    display: grid;
+    gap: 0.75rem;
+    border: 1px solid var(--accent);
+    border-radius: 1.4rem;
+    background: var(--sheet);
+    padding: 0.8rem 1.15rem;
+    /* Keeps its buttons above the place where the text fades out. */
+    scroll-margin-block: 1.5rem;
+  }
+
+  .question-editor textarea {
+    field-sizing: content;
+    width: 100%;
+    max-height: 45cqh;
+    resize: none;
+    outline: none;
+    background: transparent;
+    line-height: 1.5;
+  }
+
   .answer {
-    margin-top: 1.5rem;
+    margin-top: 1rem;
+  }
+
+  /* ------------------------------------------------------------
+   * Photos, files and links, in the message box and with a question
+   * ------------------------------------------------------------ */
+
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .attachment {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    max-width: min(18rem, 100%);
+    height: 3.5rem;
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    border-radius: 0.875rem;
+    background: var(--sheet);
+    line-height: 1.3;
+  }
+
+  .attachment > svg {
+    margin-left: 0.85rem;
+  }
+
+  /* For the same reason as in a button: it brings the text to the middle. */
+  .attachment > span {
+    padding-top: 0.28em;
+  }
+
+  .attachment > img {
+    width: 3.5rem;
+    height: 100%;
+    flex-shrink: 0;
+    object-fit: cover;
+  }
+
+  .attachment[aria-busy="true"] > :is(img, svg) {
+    opacity: 0.5;
+  }
+
+  a.attachment:hover {
+    border-color: var(--line);
+  }
+
+  .photo {
+    display: block;
+    min-width: 4rem;
+    height: 9rem;
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    border-radius: 0.875rem;
+    background: var(--soft);
+  }
+
+  .photo > img {
+    min-width: 4rem;
+    max-width: 16rem;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .photo:not(:has(img)) {
+    width: 9rem;
+  }
+
+  .photo-problem {
+    display: block;
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
+  }
+
+  .attachments[data-has-many-photos] {
+    .photo,
+    .photo > img {
+      width: 5rem;
+      height: 5rem;
+    }
+
+    .photo-problem {
+      padding-inline: 0.25rem;
+      font-size: 0.75rem;
+      line-height: 1.2;
+    }
+  }
+
+  .large-photo {
+    margin: auto;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    background: transparent;
+  }
+
+  .large-photo::backdrop {
+    background: rgb(2 4 9 / 0.85);
+  }
+
+  .large-photo > img {
+    max-width: 94vw;
+    max-height: 94dvh;
+    border-radius: 0.5rem;
+  }
+
+  .large-photo > .button-icon {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    background: rgb(2 4 9 / 0.65);
+    color: white;
+  }
+
+  .menu {
+    inset: auto;
+    min-width: 10rem;
+    border: 1px solid var(--hairline);
+    border-radius: 1.25rem;
+    background: var(--sheet);
+    color: var(--ink);
+    padding: 0.4rem;
+    box-shadow: 0 0.5rem 2rem var(--shadow);
+  }
+
+  .menu .button-text {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.75rem;
   }
 
   /* ------------------------------------------------------------
@@ -1041,6 +1247,10 @@
 
   :is(.button-text, .button-icon):not(:disabled):hover {
     background: color-mix(in srgb, currentColor 9%, transparent);
+  }
+
+  .button-text[aria-current] {
+    background: var(--soft);
   }
 
   .field {
