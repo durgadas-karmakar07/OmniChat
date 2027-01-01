@@ -26,7 +26,15 @@ from app.llm.openai_compat import OpenAICompatAdapter
 from app.llm.registry import OPENAI_COMPATIBLE, ProviderId
 from app.main import app
 from app.usage.prices import price_list
-from tests.helpers import PRICES, Browser, PretendProvider, PretendServer, google_key, serve
+from tests.helpers import (
+    PRICES,
+    SEES_PHOTOS,
+    Browser,
+    PretendProvider,
+    PretendServer,
+    google_key,
+    serve,
+)
 
 
 async def create_test_database() -> None:
@@ -61,8 +69,10 @@ def google_public_keys(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def fixed_prices(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Count with a few prices that stay the same."""
+    """Count with a few prices that stay the same. What models can see stays the same too."""
     monkeypatch.setitem(price_list, "usd_per_million_tokens", PRICES)
+    monkeypatch.setitem(price_list, "sees_photos", SEES_PHOTOS)
+    monkeypatch.setattr("app.llm.sight.heard", {})
 
 
 @pytest.fixture

@@ -1,12 +1,14 @@
 """The saved chats of a user."""
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import Row, delete, func, or_, select
 
 from app.core.auth import CurrentUser
+from app.db.attachments import list_attachments
 from app.db.conversations import get_turns
 from app.db.models import Conversation, Usage
 from app.db.session import SessionDep
@@ -43,12 +45,16 @@ async def list_conversations(user: CurrentUser, session: SessionDep) -> Sequence
 @router.get("/{conversation_id}", response_model=list[Turn])
 async def read_conversation(
     conversation_id: UUID, user: CurrentUser, session: SessionDep
-) -> Sequence[Row]:
+) -> list[dict[str, Any]]:
     """Read the questions and answers of one chat, oldest first."""
     turns = await get_turns(session, user, conversation_id)
     if not turns:
         raise chat_not_found()
-    return turns
+    attachments = await list_attachments(session, user, [turn.id for turn in turns])
+    return [
+        {**turn._mapping, "attachments": [row._mapping for row in attachments.get(turn.id, [])]}
+        for turn in turns
+    ]
 
 
 @router.delete("/{conversation_id}", status_code=204)

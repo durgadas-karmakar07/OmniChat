@@ -8,14 +8,16 @@ from itertools import takewhile
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Row, delete, func, select, update
+from sqlalchemy import ColumnElement, Row, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.text import repair
-from app.db.models import Conversation, Message, Usage, User
+from app.db import attachments
+from app.db.attachments import attach, count_storage
+from app.db.models import Attachment, Conversation, Message, Usage, User
 from app.db.session import new_session
 from app.db.usage import save_limits
 from app.schemas.chat import ChatRequest
@@ -23,11 +25,34 @@ from app.usage.limits import Limit
 
 logger = logging.getLogger(__name__)
 
+# In bytes, for the questions and answers of one chat. All of them are sent with every question.
+MOST_IN_CHAT = 4 * 1024 * 1024
+
 
 def is_from(user: User) -> ColumnElement[bool]:
     """The condition that a message is in one of the user's own chats."""
     own_chats = select(Conversation.id).where(Conversation.user_id == user.id)
     return Message.conversation_id.in_(own_chats)
+
+
+class EmptyQuestion(Exception):
+    """There is neither a question nor anything that was added to it."""
+
+
+class ChatChanged(Exception):
+    """Changing this question would delete newer ones that the user has not seen yet."""
+
+
+class ChatFull(Exception):
+    """There is so much in this chat that one more question would be too much for the server."""
+
+
+class StorageFull(Exception):
+    """The user has no room left for this question."""
+
+
+def to_title(text: str) -> str:
+    return " ".join(text.split()[:6])[:80]
 
 
 async def get_turns(session: AsyncSession, user: User, conversation_id: UUID) -> Sequence[Row]:
@@ -62,21 +87,49 @@ async def get_turns(session: AsyncSession, user: User, conversation_id: UUID) ->
     return turns.all()
 
 
+async def count_earlier(
+    session: AsyncSession, user: User, conversation_id: UUID, question_id: UUID
+) -> int:
+    """Add up how many bytes were said in a chat before this question. For a new one that is all."""
+    question, answer, this = aliased(Message), aliased(Message), aliased(Message)
+    asked_at = (
+        select(this.created_at)
+        .where(this.id == question_id, this.conversation_id == conversation_id)
+        .scalar_subquery()
+    )
+    size = func.octet_length(question.content) + func.octet_length(answer.content)
+    return await session.scalar(
+        select(func.coalesce(func.sum(size), 0))
+        .join(answer, answer.answer_to == question.id)
+        .join(Conversation, Conversation.id == question.conversation_id)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user.id,
+            # An answer can be newer than the next question, so only the questions are compared.
+            or_(asked_at.is_(None), question.created_at < asked_at),
+        )
+    )
+
+
 async def save_question(
     session: AsyncSession, user: User, request: ChatRequest
-) -> tuple[UUID, Sequence[Row]] | None:
+) -> tuple[UUID, str, Sequence[Row]] | None:
     """Save a question together with an empty answer, which `save_answer` fills in later.
 
-    Returns the id of that answer and what was said in the chat before this question.
-    Returns None if the chat belongs to someone else.
+    Returns the id of that answer, the question as it is saved, and what was said in the chat
+    before it. Returns None if the chat belongs to someone else, or the question to another chat.
+    Raises AttachmentNotFound, EmptyQuestion, ChatChanged, ChatFull or StorageFull. Nothing is
+    saved in these cases.
     """
+    question = request.question
+    used_before = await count_storage(session, user)
     chat_id = await session.scalar(
         # Start the chat, or mark it as used just now if this user already has it.
         insert(Conversation)
         .values(
             id=request.conversation_id,
             user_id=user.id,
-            title=" ".join(request.question.split()[:6])[:80],
+            title=to_title(request.question),
         )
         .on_conflict_do_update(
             index_elements=[Conversation.id],
@@ -88,21 +141,62 @@ async def save_question(
     if chat_id is None:
         return None
 
+    # This comes before the chat is loaded, which takes a lot of memory if it is that long. Trying
+    # again and changing an early question stay possible in a full chat.
+    if await count_earlier(session, user, chat_id, request.question_id) > MOST_IN_CHAT:
+        raise ChatFull
+
     turns = await get_turns(session, user, chat_id)
     earlier = list(takewhile(lambda turn: turn.id != request.question_id, turns))
-    if len(earlier) < len(turns):
-        # The user pressed "Try again". The old answer makes room for the new one.
+    is_known = len(earlier) < len(turns)
+    if is_known:
+        # The user pressed "Try again" or changed the question. The old answer makes room for the
+        # new one.
         await session.execute(
             delete(Message).where(Message.answer_to == request.question_id, is_from(user))
         )
+        if request.is_edit:
+            # What came later belonged to the old question. The database deletes the answers and
+            # attachments along with their questions.
+            later = {turn.id for turn in turns[len(earlier) + 1 :]}
+            if not later.issubset(request.later_question_ids):
+                raise ChatChanged
+            await session.execute(delete(Message).where(Message.id.in_(later), is_from(user)))
+            await session.execute(
+                update(Message)
+                .where(Message.id == request.question_id, is_from(user))
+                .values(content=question)
+            )
+        else:
+            # It can have been changed in another tab, which this one has not heard of.
+            question = turns[len(earlier)].question
     else:
         session.add(
             Message(
                 id=request.question_id,
                 conversation_id=chat_id,
                 role="user",
-                content=request.question,
+                content=question,
             )
+        )
+        try:
+            await session.flush()
+        except IntegrityError:
+            return None
+
+    await attach(session, user, request.question_id, request.attachment_ids)
+    if not question.strip():
+        title = await first_attachment_name(session, user, request.question_id)
+        if title is None:
+            raise EmptyQuestion
+    else:
+        title = question
+    if not earlier and (request.is_edit or not is_known):
+        # The first question gives the chat its name.
+        await session.execute(
+            update(Conversation)
+            .where(Conversation.id == chat_id, Conversation.user_id == user.id)
+            .values(title=to_title(title))
         )
 
     answer = Message(
@@ -116,8 +210,21 @@ async def save_question(
         status="writing",
     )
     session.add(answer)
+    # Trying again is always possible, and so is a change that makes room.
+    used = await count_storage(session, user)
+    if used > attachments.MOST_STORAGE and used > used_before:
+        raise StorageFull
     await session.commit()
-    return answer.id, earlier
+    return answer.id, question, earlier
+
+
+async def first_attachment_name(session: AsyncSession, user: User, question_id: UUID) -> str | None:
+    return await session.scalar(
+        select(Attachment.name)
+        .where(Attachment.message_id == question_id, Attachment.user_id == user.id)
+        .order_by(Attachment.position)
+        .limit(1)
+    )
 
 
 async def save_answer(

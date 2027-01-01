@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.schemas.attachments import AttachmentSummary
+
 
 class ConversationSummary(BaseModel):
     """A chat, as the list of chats shows it."""
@@ -22,6 +24,7 @@ class Turn(BaseModel):
 
     id: UUID
     question: str
+    attachments: list[AttachmentSummary]
     answer: str
     provider: str
     model: str

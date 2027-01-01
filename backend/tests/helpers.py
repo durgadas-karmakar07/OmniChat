@@ -1,6 +1,7 @@
 """Stand-ins for the people and companies around the API: Google, a browser and a provider."""
 
 import asyncio
+import base64
 import json
 import threading
 import time
@@ -19,7 +20,7 @@ from fastapi import Request, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import settings
-from app.llm.base import Attempt, ChatChunk, LLMAdapter, Model, ProviderError
+from app.llm.base import Attempt, ChatChunk, LLMAdapter, Message, Model, ProviderError
 
 # Plays the part of the key that Google signs tokens with.
 google_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -46,6 +47,12 @@ PRICES = json.loads(
     parse_float=Decimal,
     parse_int=Decimal,
 )
+
+# Which models can look at photos. Nobody knows it about any other model.
+SEES_PHOTOS = {"groq": {"blind-1": False, "seeing-1": True}, "openai": {"gpt-6-luna": True}}
+
+# As short as a JPEG can be for this API, which only looks at how it begins.
+JPEG = b"\xff\xd8\xff\xe0 a photo"
 
 
 @contextmanager
@@ -103,6 +110,18 @@ class Browser(httpx2.Client):
     def limits(self) -> list[dict[str, Any]]:
         return self.get("/api/usage/limits").json()
 
+    def add(self, kind: str = "file", name: str = "notes.txt", **parts: Any) -> str:
+        """Add a photo, a file or a page to the question that is being written. Gives its id."""
+        if kind == "photo":
+            parts = {"photo": base64.b64encode(JPEG).decode()} | parts
+        else:
+            parts = {"text": "Some notes."} | parts
+        if kind == "link":
+            parts = {"address": "https://example.com/"} | parts
+        response = self.post("/api/attachments", json={"kind": kind, "name": name} | parts)
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
     def ask(
         self,
         chat_id: UUID,
@@ -113,6 +132,7 @@ class Browser(httpx2.Client):
         model: str = "demo-1",
         model_name: str = "Demo One",
         key: str | bytes = "test-key-0123456789",
+        **more: Any,
     ) -> httpx2.Response:
         """Ask a question. This waits for the whole answer, or leaves as soon as it begins."""
         body = {
@@ -122,6 +142,7 @@ class Browser(httpx2.Client):
             "provider": provider,
             "model": model,
             "model_name": model_name,
+            **more,
         }
         # Browsers write JSON like this, which lets even half an emoji through.
         content = json.dumps(body)
@@ -178,13 +199,13 @@ class PretendProvider(LLMAdapter):
         # The parts of the answer. A number is a pause in seconds, and an error ends it.
         self.reply: list[ChatChunk | float | ProviderError] = answer("Hello.")
         # What it was asked last.
-        self.last_messages: list[dict[str, str]] = []
+        self.last_messages: list[Message] = []
 
     async def list_models(self, api_key: str) -> list[Model]:
         return [Model(id="demo-1", name="Demo One")]
 
     async def stream(
-        self, model: str, messages: list[dict[str, str]], api_key: str
+        self, model: str, messages: list[Message], api_key: str
     ) -> AsyncGenerator[ChatChunk, None]:
         self.last_messages = messages
         if isinstance(self.reply[0], ProviderError):

@@ -30,6 +30,7 @@ def test_a_chat_is_saved(sign_in, provider):
     assert turn.pop("id")
     assert turn == {
         "question": "What is the  capital of France, please?",
+        "attachments": [],
         "answer": "Paris, of course.",
         "provider": "groq",
         "model": "demo-1",
@@ -101,6 +102,25 @@ def test_other_users_cannot_reach_a_chat(sign_in, provider):
     assert provider.last_messages == []
     [turn] = asha.turns(chat_id)
     assert turn["answer"] == "Your secret is safe."
+
+
+@pytest.mark.parametrize("is_own", [True, False])
+@pytest.mark.parametrize("is_edit", [True, False])
+def test_a_question_of_another_chat(sign_in, provider, is_own, is_edit):
+    asha, chat_id, question_id = sign_in(), uuid4(), uuid4()
+    asha.ask(chat_id, "One", question_id)
+    browser = asha if is_own else sign_in()
+    chats_before = browser.chats()
+    file = browser.add()
+
+    response = browser.ask(uuid4(), "Two", question_id, is_edit=is_edit, attachment_ids=[file])
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "chat_not_found"
+    # Nothing of this was saved, so the file can still be sent.
+    assert browser.chats() == chats_before
+    assert browser.delete(f"/api/attachments/{file}").status_code == 204
+    assert [turn["question"] for turn in asha.turns(chat_id)] == ["One"]
 
 
 def test_a_chat_can_be_deleted(sign_in, provider):
@@ -219,7 +239,7 @@ def test_a_name_that_is_too_long(sign_in, provider, field):
 
 def test_the_website_may_send_these_requests(api_address):
     """Browsers ask for permission first, because the website has another address."""
-    for method in ("GET", "POST", "DELETE"):
+    for method in ("GET", "POST", "PATCH", "DELETE"):
         response = httpx2.options(
             f"{api_address}/api/conversations",
             headers={

@@ -7,17 +7,27 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from anyio import CancelScope
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import StreamingResponse
-from sqlalchemy import Row
 
+from app.api.attachments import attachment_not_found, storage_full
 from app.api.conversations import chat_not_found
 from app.core.auth import CurrentUser
-from app.db.conversations import save_answer, save_question
+from app.db.attachments import AttachmentNotFound
+from app.db.conversations import (
+    ChatChanged,
+    ChatFull,
+    EmptyQuestion,
+    StorageFull,
+    save_answer,
+    save_question,
+)
 from app.db.session import SessionDep
 from app.llm.base import Attempt, ProviderError
+from app.llm.messages import choose_contents, to_messages
 from app.llm.registry import get_adapter
-from app.schemas.chat import ChatRequest
+from app.llm.sight import blames_photos, sees_photos
+from app.schemas.chat import LONGEST_QUESTION, ChatRequest
 from app.usage.limits import Limit
 from app.usage.prices import count_usage
 
@@ -30,22 +40,6 @@ def sse_event(payload: Mapping[str, Any]) -> str:
     return f"data: {json.dumps(payload, default=float)}\n\n"
 
 
-def to_messages(earlier: Sequence[Row], new_question: str) -> list[dict[str, str]]:
-    """Put a chat into the shape that providers expect. It ends with the new question."""
-    messages: list[dict[str, str]] = []
-    turns = [(turn.question, turn.answer) for turn in earlier]
-    for question, answer in [*turns, (new_question, "")]:
-        if messages and messages[-1]["role"] == "user":
-            # The previous question never got an answer. Some models only accept questions
-            # and answers in strict alternation, so the two questions become one message.
-            messages[-1]["content"] += f"\n\n{question}"
-        else:
-            messages.append({"role": "user", "content": question})
-        if answer:
-            messages.append({"role": "assistant", "content": answer})
-    return messages
-
-
 @router.post("/stream")
 async def chat_stream(
     request: ChatRequest,
@@ -54,14 +48,50 @@ async def chat_stream(
     x_provider_key: Annotated[str, Header(min_length=1)],
 ) -> StreamingResponse:
     """Save a question, and stream the answer from the chosen provider as Server-Sent Events."""
+    if len(request.question) > LONGEST_QUESTION:
+        raise HTTPException(
+            413, {"code": "question_too_long", "message": "This question is too long."}
+        )
     adapter = await get_adapter(request.provider)
-    saved = await save_question(session, user, request)
+    try:
+        saved = await save_question(session, user, request)
+    except AttachmentNotFound:
+        raise attachment_not_found() from None
+    except EmptyQuestion:
+        raise HTTPException(
+            422, {"code": "bad_request", "message": "There is no question."}
+        ) from None
+    except ChatChanged:
+        raise HTTPException(
+            409, {"code": "chat_changed", "message": "This chat was continued somewhere else."}
+        ) from None
+    except ChatFull:
+        raise HTTPException(
+            413, {"code": "chat_full", "message": "This chat is full. Start a new one."}
+        ) from None
+    except StorageFull:
+        raise storage_full() from None
     if saved is None:
         raise chat_not_found()
-    answer_id, earlier = saved
-    messages = to_messages(earlier, request.question)
+    answer_id, question, earlier = saved
+
+    sees = sees_photos(request.provider, request.model)
+    question_ids = [*(turn.id for turn in earlier), request.question_id]
+    attachments, contents = await choose_contents(
+        session, user, question_ids, sees, adapter.most_photos
+    )
+    # This gives the connection back before the long wait for the provider.
+    await session.commit()
+    messages = to_messages(earlier, request.question_id, question, attachments, contents)
+    # The adapter lets go of the photos in the messages. Nothing else may hold them until the end.
+    del contents
 
     try:
+        # A model that can't see only hears that there were photos earlier in the chat. But if
+        # the question itself is about a photo, its answer would be of no use.
+        added = attachments.get(request.question_id, ())
+        if sees is False and any(row.kind == "photo" for row in added):
+            raise ProviderError("no_photos", "This model can't look at photos.")
         # This waits until the provider accepts the question, so an error such as an
         # invalid key can still be sent with a proper HTTP status code.
         chunks = await adapter.stream(
@@ -70,6 +100,9 @@ async def chat_stream(
             api_key=x_provider_key,
         )
     except ProviderError as error:
+        has_photos = any(message.get("photos") for message in messages)
+        if sees is None and has_photos and blames_photos(error):
+            error = ProviderError("no_photos", error.message, error.limits)
         await save_answer(
             user,
             request,
@@ -81,7 +114,7 @@ async def chat_stream(
             status="failed",
             problem=error.code,
         )
-        raise
+        raise error from None
 
     async def events() -> AsyncIterator[str]:
         # From here on, status 200 has already been sent. An error can only reach
