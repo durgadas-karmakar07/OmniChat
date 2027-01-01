@@ -34,6 +34,7 @@ OPENAI_COMPATIBLE: dict[ProviderId, dict[str, Any]] = {
         "base_url": "https://api.groq.com/openai/v1",
         "not_chat": "guard|orpheus|tts|whisper",
         "requests_per": "day",
+        "most_photos": 3,
     },
     "mistral": {
         "base_url": "https://api.mistral.ai/v1",

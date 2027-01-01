@@ -10,19 +10,23 @@ import openai
 from openai import AsyncOpenAI, AsyncStream
 from openai.types.chat import ChatCompletionChunk
 
+from app.core.jpeg import to_data_url
 from app.llm.base import (
     Attempt,
     ChatChunk,
     LLMAdapter,
+    Message,
     Model,
     ProviderError,
     check_key,
     headers_of,
+    let_go_of_photos,
     skip_long_wait,
     to_provider_error,
+    write_body,
 )
 from app.usage.limits import Limit, Period, read_headers
-from app.usage.numbers import to_fields, to_money, to_tokens
+from app.usage.numbers import to_fields, to_list, to_money, to_tokens
 
 
 class OpenAICompatAdapter(LLMAdapter):
@@ -38,6 +42,7 @@ class OpenAICompatAdapter(LLMAdapter):
     limits_in_headers: False for a provider that tells its limits only in an error. Headers
         that look like limits would mean something else there.
     requests_per: the time that its limit on requests is for, if it says so in its docs.
+    most_photos: how many photos one request may hold, if it is less than usual.
     """
 
     def __init__(
@@ -50,6 +55,7 @@ class OpenAICompatAdapter(LLMAdapter):
         asks_for_usage: bool = True,
         limits_in_headers: bool = True,
         requests_per: Period | None = None,
+        most_photos: int = LLMAdapter.most_photos,
     ) -> None:
         self._base_url = base_url
         self._models_path = models_path
@@ -58,6 +64,7 @@ class OpenAICompatAdapter(LLMAdapter):
         self._asks_for_usage = asks_for_usage
         self._limits_in_headers = limits_in_headers
         self._requests_per = requests_per
+        self.most_photos = most_photos
 
     def _client(self, api_key: str) -> AsyncOpenAI:
         check_key(api_key)
@@ -96,6 +103,7 @@ class OpenAICompatAdapter(LLMAdapter):
                 id=entry["id"].removeprefix("models/"),
                 # Not every provider gives names. "openai/gpt-x" is then shown as "gpt-x".
                 name=entry.get("display_name") or entry.get("name") or entry["id"].split("/")[-1],
+                sees_photos=_read_sight(entry),
             )
             for entry in entries
         ]
@@ -116,14 +124,27 @@ class OpenAICompatAdapter(LLMAdapter):
         return not (self._not_chat and self._not_chat.search(entry["id"]))
 
     async def stream(
-        self, model: str, messages: list[dict[str, str]], api_key: str
+        self, model: str, messages: list[Message], api_key: str
     ) -> AsyncGenerator[ChatChunk, None]:
         options = {"stream_options": {"include_usage": True}} if self._asks_for_usage else {}
         client = self._client(api_key)
+        body = write_body(
+            {
+                "model": model,
+                "stream": True,
+                "messages": list(map(_to_openai, messages)),
+                **options,
+            }
+        )
+        let_go_of_photos(messages)
         try:
             # This waits until the provider accepts the request, not until it answers.
-            response = await client.chat.completions.create(
-                model=model, messages=messages, stream=True, **options
+            response = await client.post(
+                "/chat/completions",
+                content=body,
+                cast_to=ChatCompletionChunk,
+                stream=True,
+                stream_cls=AsyncStream[ChatCompletionChunk],
             )
         except openai.APIError as error:
             await client.close()
@@ -172,6 +193,31 @@ class OpenAICompatAdapter(LLMAdapter):
             "message": "",
             "answered_by": None,
         }
+
+
+def _to_openai(message: Message) -> dict[str, Any]:
+    """Write a message in the OpenAI format. OpenRouter recommends to put the photos last."""
+    if not message.get("photos"):
+        # Some models do not take anything but a simple text.
+        return {"role": message["role"], "content": message["content"]}
+    parts: list[dict[str, Any]] = [
+        {"type": "image_url", "image_url": {"url": to_data_url(photo)}}
+        for photo in message["photos"]
+    ]
+    if message["content"]:
+        parts.insert(0, {"type": "text", "text": message["content"]})
+    return {"role": message["role"], "content": parts}
+
+
+def _read_sight(entry: dict[str, Any]) -> bool | None:
+    """Read whether a provider says that a model can look at photos. Most do not say it."""
+    for holder in (entry, to_fields(entry.get("architecture"))):
+        # Grok and OpenRouter list what a model can read.
+        if kinds := to_list(holder.get("input_modalities")):
+            return "image" in kinds
+    # Mistral lists what a model can do.
+    sees = to_fields(entry.get("capabilities")).get("vision")
+    return sees if isinstance(sees, bool) else None
 
 
 async def _get(client: AsyncOpenAI, path: str, api_key: str) -> dict[str, Any]:

@@ -1,24 +1,28 @@
 """Adapter for Claude, whose API has its own format."""
 
+import base64
 import re
 from collections.abc import AsyncGenerator
 from typing import Any
 
 import anthropic
 from anthropic import AsyncAnthropic, AsyncStream
-from anthropic.types.beta import BetaRawMessageDeltaEvent, BetaRawMessageStreamEvent
+from anthropic.types.beta import BetaMessage, BetaRawMessageDeltaEvent, BetaRawMessageStreamEvent
 
 from app.llm.base import (
     Attempt,
     ChatChunk,
     LLMAdapter,
+    Message,
     Model,
     ProviderError,
     check_key,
     headers_of,
     hide_key,
+    let_go_of_photos,
     skip_long_wait,
     to_provider_error,
+    write_body,
 )
 from app.usage.limits import read_claude_headers
 from app.usage.numbers import to_fields, to_list, to_tokens
@@ -53,7 +57,7 @@ class AnthropicAdapter(LLMAdapter):
         async with self._client(api_key) as client:
             try:
                 return [
-                    Model(id=model.id, name=model.display_name)
+                    Model(id=model.id, name=model.display_name, sees_photos=_read_sight(model))
                     async for model in client.models.list(limit=100)
                 ]
             except anthropic.APIError as error:
@@ -63,25 +67,34 @@ class AnthropicAdapter(LLMAdapter):
                 raise ProviderError("provider_error", "") from None
 
     async def stream(
-        self, model: str, messages: list[dict[str, str]], api_key: str
+        self, model: str, messages: list[Message], api_key: str
     ) -> AsyncGenerator[ChatChunk, None]:
         # Claude takes system messages separately from the conversation.
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-        conversation = [m for m in messages if m["role"] != "system"]
 
         client = self._client(api_key)
-        try:
-            # This waits until Claude accepts the request, not until it answers.
-            response = await client.beta.messages.create(
-                model=model,
-                max_tokens=MAX_ANSWER_TOKENS,
-                system=system or anthropic.omit,
-                messages=conversation,
-                stream=True,
+        body = write_body(
+            {
+                "max_tokens": MAX_ANSWER_TOKENS,
+                "messages": [_to_claude(m) for m in messages if m["role"] != "system"],
+                "model": model,
                 # When a safety check declines a question, Anthropic may let another
                 # Claude model answer it. Without this the answer would just stop.
-                fallbacks="default",
-                betas=["server-side-fallback-2026-07-01"],
+                "fallbacks": "default",
+                "stream": True,
+                **({"system": system} if system else {}),
+            }
+        )
+        let_go_of_photos(messages)
+        try:
+            # This waits until Claude accepts the request, not until it answers.
+            response = await client.post(
+                "/v1/messages",
+                content=body,
+                cast_to=BetaMessage,
+                options={"headers": {"anthropic-beta": "server-side-fallback-2026-07-01"}},
+                stream=True,
+                stream_cls=AsyncStream[BetaRawMessageStreamEvent],
             )
         except anthropic.APIError as error:
             await client.close()
@@ -128,6 +141,34 @@ class AnthropicAdapter(LLMAdapter):
             await client.close()
 
         yield done
+
+
+def _to_claude(message: Message) -> dict[str, Any]:
+    """Write a message in Claude's format. It understands photos best if they come first."""
+    if not message.get("photos"):
+        return {"role": message["role"], "content": message["content"]}
+    blocks: list[dict[str, Any]] = [
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/jpeg",
+                "data": base64.b64encode(photo).decode(),
+            },
+        }
+        for photo in message["photos"]
+    ]
+    # Claude refuses an empty text.
+    if message["content"]:
+        blocks.append({"type": "text", "text": message["content"]})
+    return {"role": message["role"], "content": blocks}
+
+
+def _read_sight(model: Any) -> bool | None:
+    """Read whether Claude says that a model can look at photos."""
+    capabilities = to_fields(getattr(model, "capabilities", None))
+    sees = to_fields(capabilities.get("image_input")).get("supported")
+    return sees if isinstance(sees, bool) else None
 
 
 def _list_work(usage: dict[str, Any], chosen_model: str, api_key: str) -> list[dict[str, Any]]:
