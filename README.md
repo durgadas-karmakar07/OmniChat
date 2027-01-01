@@ -2,7 +2,7 @@
 
 A bring-your-own-key AI workspace. Connect your own API keys from different AI providers, chat with any of their models in one place, ask questions about your own documents, and see what each conversation costs.
 
-> **Status:** early development. Signing in, chatting with your own keys, saved chats, and the overview of your usage, limits and costs work. The planned features will be added step by step.
+> **Status:** early development. Signing in, chatting with your own keys, adding photos, files and links to a question, saved chats, your profile, and the overview of your usage, limits and costs work. The planned features will be added step by step.
 
 ![The start page in dark mode. The Earth hangs in space with the lights of its cities, stars around it, and a message box below it asks for the first question.](docs/images/start-dark.webp)
 
@@ -10,9 +10,12 @@ A bring-your-own-key AI workspace. Connect your own API keys from different AI p
 
 - **Accounts and saved chats:** sign in with Google, or with an email address and a password. Your chats are saved, so you find them again on any device. Deleting a chat removes it for good.
 - **One chat for many providers:** paste a key from Claude, OpenAI, Gemini, Groq, Mistral, DeepSeek, Grok or OpenRouter, and pick any of the chat models it unlocks. You can switch models in the middle of a chat, and answers are streamed word by word.
+- **Photos, files and links:** add them to a question, and the model can use what they show or say. That works with PDF, Word, Excel and PowerPoint files, every kind of text file, and the address of a web page. Your browser reads the files itself, so only their text is sent, never the file. [More about this](#photos-files-and-links).
+- **Copy and edit:** every question can be copied or changed after it was sent. A changed question gets a new answer, from another model if you like.
 - **Bring your own key:** a key stays in the browser tab and is cleared when the tab is closed. The server passes it on with each message, and never logs or stores it.
 - **Usage, limits and costs:** see what every answer, chat, model and company cost, in Indian rupees, US dollars or any of about 150 other currencies. Bars show how much of a company's limits is used and when they start again. [More about how this is counted](#usage-limits-and-costs).
-- **The Earth as it is right now:** a globe made from NASA's pictures turns slowly behind the start page, with the real day and night of this moment. It begins at the home of the company whose model answers next. The stars around it blink, each at its own time.
+- **Your profile:** choose your name, your photo, and day, night or the setting of your device. Until you do, the name and the photo come from your Google account, or the name from your email address.
+- **The Earth as it is right now:** a globe made from NASA's pictures turns slowly behind the start page, with the real day and night of this moment. It begins at the home of the company whose model answers next. The stars around it wander and blink, each in its own way.
 
 ## Screenshots
 
@@ -21,6 +24,10 @@ The people, chats, keys and amounts in these pictures are made up.
 | A chat, with what each answer cost | Usage: what you spent, and where |
 | --- | --- |
 | ![A chat. The answer has a table and a program in Python, and the line below it says how many tokens it used and what they cost.](docs/images/chat-dark.webp) | ![The usage page. A large amount in Indian rupees, the spending of each day as a chart, and the companies with their models.](docs/images/usage-dark.webp) |
+| **Adding photos, files and links** | **A question with all three, and its answer** |
+| ![The message box on the start page. A menu above its Add button offers Photo, File and Link.](docs/images/add-dark.webp) | ![A sent question with the photo, the file and the page that belong to it, buttons for copying and editing below it, and the answer.](docs/images/question-dark.webp) |
+| **Changing a question after it was sent** | **Your profile** |
+| ![The question as a text field, with buttons for cancelling and for sending it again.](docs/images/edit-dark.webp) | ![A window with a round photo, a field for the name, the choice between day, night and the system, and a button for signing out.](docs/images/profile-dark.webp) |
 | **Limits: how much is used, and when they reset** | **Choosing a model** |
 | ![The usage page further down. Bars show how much of each limit is used, and when it starts again.](docs/images/limits-dark.webp) | ![A window with a search box and the models of all connected companies.](docs/images/models-dark.webp) |
 | **Adding a key** | **The hidden sidebar with your chats** |
@@ -35,7 +42,7 @@ On a phone:
 ## Planned features
 
 - **Saved keys:** save a key, if you want to, so that you don't have to paste it again. Saved keys are encrypted.
-- **Chat with documents:** upload a PDF and get answers grounded in its content, with page references.
+- **A library of documents:** save documents once, ask about all of them, and get answers from the right places, with page references.
 - **Prompt templates:** reusable system prompts for common tasks.
 
 ## Tech stack
@@ -64,7 +71,7 @@ OmniChat/
 ### Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 automatically if needed)
-- [Node.js](https://nodejs.org/) 20.9 or newer, with npm
+- [Node.js](https://nodejs.org/) 22.13 or newer, with npm
 - A [PostgreSQL](https://www.postgresql.org/) database, on your computer or hosted. [Neon](https://neon.com/) has a free plan.
 
 ### Configuration
@@ -121,6 +128,22 @@ People sign in with [Firebase Authentication](https://firebase.google.com/docs/a
 2. Under **Authentication > Sign-in method**, turn on **Google** and **Email/Password**.
 3. Under **Authentication > Settings > Authorized domains**, add `localhost` and the address of your website.
 4. Set `FIREBASE_PROJECT_ID` for the API, and put your project's `authDomain` after `frame-src` in `netlify.toml`.
+
+## Photos, files and links
+
+Press **Add** in the message box, paste a picture, or drop files on the page. A question can have up to 10 of them.
+
+| What you add | What the model gets |
+| --- | --- |
+| Photos | The photo, which your browser makes smaller first: at most 1,568 pixels on its longer side. The place where it was taken is removed. Not every model can see photos, and OmniChat tells you if the chosen one can't. |
+| PDF, Word, Excel and PowerPoint | The text. Pictures in them are left out, so a scanned document stays empty. Add photos of its pages instead. |
+| Text files, such as CSV, Markdown or programs | The text |
+| Links | The text of the page or PDF, without menus. It has to be public: pages that need a password stay closed, and some pages are put together by a program in the browser, so there is no text to read. |
+
+- **Saving:** the photos and the texts are saved with the question in the database of OmniChat. They go along with every further question of the chat, and are deleted with it.
+- **Limits:** a file can have up to 50 MB. Of a very long file or page, only the first 200,000 letters are used, and a question can't be longer than that. All chats, photos and files of a person together can take up 50 MB.
+- **Costs:** photos and long texts use tokens, again with each further question of the chat. The line below an answer shows how many.
+- **Links** are opened by the API, because a browser may not read other websites. It only opens addresses on the public internet, never one in its own network, and doesn't tell the website who is asking.
 
 ## Usage, limits and costs
 
@@ -192,4 +215,4 @@ Copy the address from Render instead of typing it, because visitors' keys are se
 
 The pictures of the Earth are from [NASA Earth Observatory](https://science.nasa.gov/earth/earth-observatory/): the day side is [Blue Marble: Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/) of August 2004, and the night side is [Black Marble](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) of 2016. The clouds were drawn by a program, so they don't show the real weather.
 
-The prices of the models are from [models.dev](https://github.com/anomalyco/models.dev) (MIT License), and the exchange rates from [Frankfurter](https://frankfurter.dev/).
+The prices of the models are from [models.dev](https://github.com/anomalyco/models.dev) (MIT License), and the exchange rates from [Frankfurter](https://frankfurter.dev/). PDFs are read with [PDF.js](https://mozilla.github.io/pdf.js/) by Mozilla (Apache License 2.0).
