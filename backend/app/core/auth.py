@@ -63,6 +63,9 @@ async def get_current_user(
         )
         await session.commit()
         user = (await session.scalars(find_user)).one()
+    # This gives the connection back. The request may have to wait for a slow company now, and
+    # there are only a few connections for all users together.
+    await session.commit()
     return user
 
 
