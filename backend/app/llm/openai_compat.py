@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import AsyncGenerator
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urljoin
 
@@ -9,7 +10,19 @@ import openai
 from openai import AsyncOpenAI, AsyncStream
 from openai.types.chat import ChatCompletionChunk
 
-from app.llm.base import ChatChunk, LLMAdapter, Model, to_provider_error
+from app.llm.base import (
+    Attempt,
+    ChatChunk,
+    LLMAdapter,
+    Model,
+    ProviderError,
+    check_key,
+    headers_of,
+    skip_long_wait,
+    to_provider_error,
+)
+from app.usage.limits import Limit, Period, read_headers
+from app.usage.numbers import to_fields, to_money, to_tokens
 
 
 class OpenAICompatAdapter(LLMAdapter):
@@ -22,6 +35,9 @@ class OpenAICompatAdapter(LLMAdapter):
     not_chat: words found in the ids of models that cannot answer a chat message.
     asks_for_usage: False for a provider that counts tokens without being asked
         and does not know the option for it.
+    limits_in_headers: False for a provider that tells its limits only in an error. Headers
+        that look like limits would mean something else there.
+    requests_per: the time that its limit on requests is for, if it says so in its docs.
     """
 
     def __init__(
@@ -32,32 +48,43 @@ class OpenAICompatAdapter(LLMAdapter):
         key_check_path: str | None = None,
         not_chat: str | None = None,
         asks_for_usage: bool = True,
+        limits_in_headers: bool = True,
+        requests_per: Period | None = None,
     ) -> None:
         self._base_url = base_url
         self._models_path = models_path
         self._key_check_path = key_check_path
         self._not_chat = re.compile(not_chat) if not_chat else None
         self._asks_for_usage = asks_for_usage
+        self._limits_in_headers = limits_in_headers
+        self._requests_per = requests_per
 
     def _client(self, api_key: str) -> AsyncOpenAI:
-        return AsyncOpenAI(api_key=api_key, base_url=self._base_url)
+        check_key(api_key)
+        return AsyncOpenAI(
+            api_key=api_key,
+            base_url=self._base_url,
+            http_client=openai.DefaultAsyncHttpxClient(event_hooks={"response": [skip_long_wait]}),
+        )
+
+    async def get(self, path: str, api_key: str) -> dict[str, Any]:
+        """Read another part of the provider's API, such as how much money is left."""
+        async with self._client(api_key) as client:
+            return await _get(client, path, api_key)
 
     async def list_models(self, api_key: str) -> list[Model]:
         entries: list[dict[str, Any]] = []
         async with self._client(api_key) as client:
-            try:
-                if self._key_check_path:
-                    await client.get(self._key_check_path, cast_to=object)
+            if self._key_check_path:
+                await _get(client, self._key_check_path, api_key)
 
-                path: str | None = self._models_path
-                while path:
-                    page: Any = await client.get(path, cast_to=object)
-                    entries += page.get("data") or page.get("models") or []
-                    # A provider with hundreds of models sends them in pages.
-                    next_page = (page.get("links") or {}).get("next")
-                    path = urljoin(self._base_url, next_page) if next_page else None
-            except openai.APIError as error:
-                raise to_provider_error(error, api_key) from None
+            path: str | None = self._models_path
+            while path:
+                page = await _get(client, path, api_key)
+                entries += page.get("data") or page.get("models") or []
+                # A provider with hundreds of models sends them in pages.
+                next_page = (page.get("links") or {}).get("next")
+                path = urljoin(self._base_url, next_page) if next_page else None
 
         ids = {entry["id"] for entry in entries}
         entries = [entry for entry in entries if self._can_chat(entry) and not _is_copy(entry, ids)]
@@ -100,17 +127,29 @@ class OpenAICompatAdapter(LLMAdapter):
             )
         except openai.APIError as error:
             await client.close()
-            raise to_provider_error(error, api_key) from None
+            limits = self._read_limits(error)
+            raise to_provider_error(error, api_key, limits) from None
 
-        return self._read(client, response, api_key)
+        return self._read(client, response, model, api_key)
+
+    def _read_limits(self, reply: Any) -> list[Limit]:
+        if not self._limits_in_headers:
+            return []
+        return read_headers(headers_of(reply), self._requests_per)
 
     async def _read(
-        self, client: AsyncOpenAI, response: AsyncStream[ChatCompletionChunk], api_key: str
+        self,
+        client: AsyncOpenAI,
+        response: AsyncStream[ChatCompletionChunk],
+        model: str,
+        api_key: str,
     ) -> AsyncGenerator[ChatChunk, None]:
         """Translate the provider's chunks into ours."""
         usage = None
         finish_reason = None
         try:
+            if limits := self._read_limits(response):
+                yield {"type": "limits", "limits": limits}
             async for chunk in response:
                 usage = chunk.usage or usage
                 if not chunk.choices:
@@ -124,12 +163,8 @@ class OpenAICompatAdapter(LLMAdapter):
         finally:
             await client.close()
 
-        if usage:
-            yield {
-                "type": "usage",
-                "input": usage.prompt_tokens,
-                "output": usage.completion_tokens,
-            }
+        if attempt := _read_usage(model, usage):
+            yield {"type": "usage", "attempts": [attempt]}
         reasons = {"length": "cut_off", "content_filter": "refused"}
         yield {
             "type": "done",
@@ -137,6 +172,56 @@ class OpenAICompatAdapter(LLMAdapter):
             "message": "",
             "answered_by": None,
         }
+
+
+async def _get(client: AsyncOpenAI, path: str, api_key: str) -> dict[str, Any]:
+    """Read something other than an answer from a provider. It has to be a JSON object."""
+    try:
+        reply = await client.get(path, cast_to=object)
+    except openai.APIError as error:
+        raise to_provider_error(error, api_key) from None
+    except ValueError:
+        reply = None  # It should have been JSON, but it is broken.
+    if not isinstance(reply, dict):
+        raise ProviderError("provider_error", "")
+    return reply
+
+
+def _read_usage(model: str, usage: Any) -> Attempt | None:
+    """Translate what the provider counted. None if it did not, or if it makes no sense."""
+    numbers = to_fields(usage)
+    read = to_tokens(numbers.get("prompt_tokens"))
+    written = to_tokens(numbers.get("completion_tokens"))
+    # There is no question without tokens, so zero means that the provider does not know.
+    if not read or written is None:
+        return None
+
+    details = to_fields(numbers.get("prompt_tokens_details"))
+    cached = min(to_tokens(details.get("cached_tokens")) or 0, read)
+    cache_write = min(to_tokens(details.get("cache_write_tokens")) or 0, read - cached)
+    return Attempt(
+        model,
+        input_tokens=read,
+        # Gemini counts its thinking only in the total, and bills it like the answer.
+        output_tokens=max(written, (to_tokens(numbers.get("total_tokens")) or 0) - read),
+        cached_tokens=cached,
+        cache_write_tokens=cache_write,
+        cost_usd=_read_cost(numbers),
+    )
+
+
+def _read_cost(usage: dict[str, Any]) -> Decimal | None:
+    """Find the exact cost in US dollars, which only Grok and OpenRouter tell."""
+    ticks = to_money(usage.get("cost_in_usd_ticks"))
+    if ticks is not None:
+        return ticks / 10_000_000_000
+
+    cost = to_money(usage.get("cost"))
+    if cost is None or usage.get("is_byok") is not True:
+        return cost
+    # OpenRouter used a key that the user has at the company behind it. That one bills as well.
+    other_bill = to_money(to_fields(usage.get("cost_details")).get("upstream_inference_cost"))
+    return None if other_bill is None else cost + other_bill
 
 
 def _is_copy(entry: dict[str, Any], ids: set[str]) -> bool:
@@ -151,6 +236,4 @@ def _is_copy(entry: dict[str, Any], ids: set[str]) -> bool:
 
     if entry["id"].endswith("-latest"):
         return False
-    return any(
-        alias.endswith("-latest") and alias in ids for alias in entry.get("aliases") or []
-    )
+    return any(alias.endswith("-latest") and alias in ids for alias in entry.get("aliases") or [])

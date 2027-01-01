@@ -28,10 +28,12 @@ OPENAI_COMPATIBLE: dict[ProviderId, dict[str, Any]] = {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "not_chat": "antigravity|aqa|audio|banana|computer-use|decision|deep-research|embedding"
         "|genie|image|live|lyria|omni|robotics|transcribe|tts|veo",
+        "limits_in_headers": False,
     },
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
         "not_chat": "guard|orpheus|tts|whisper",
+        "requests_per": "day",
     },
     "mistral": {
         "base_url": "https://api.mistral.ai/v1",
