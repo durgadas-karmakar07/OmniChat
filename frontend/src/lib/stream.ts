@@ -13,9 +13,19 @@ export type Question = {
   model_name: string;
 };
 
+/** The tokens of an answer, and what they cost. */
+export type Usage = {
+  input: number;
+  output: number;
+  /** Null if the price of the model is unknown. */
+  cost_usd: number | null;
+  /** True if the company sent no numbers, so that the server counted the tokens itself. */
+  estimated: boolean;
+};
+
 export type AnswerEvent =
   | { type: "token"; text: string }
-  | { type: "usage"; input: number; output: number }
+  | ({ type: "usage" } & Usage)
   | {
       type: "done";
       reason: "finished" | "cut_off" | "refused";

@@ -1,10 +1,10 @@
 /** The user's chats, which the server keeps, and the requests that write new answers. */
 
-import { ApiError, callApi } from "@/lib/api";
+import { callApi, toApiError, type ApiError } from "@/lib/api";
 import type { ChosenModel } from "@/lib/keys";
 import type { ProviderId } from "@/lib/providers";
 import { createStore } from "@/lib/store";
-import { streamChat } from "@/lib/stream";
+import { streamChat, type Usage } from "@/lib/stream";
 
 /** One question together with its answer. */
 export type Turn = {
@@ -14,7 +14,7 @@ export type Turn = {
   /** The model that was asked. */
   model: ChosenModel;
   status: "writing" | "finished" | "cut_off" | "refused" | "stopped" | "failed";
-  usage?: { input: number; output: number };
+  usage?: Usage;
   /** Set when a different model than the chosen one wrote the answer. */
   answeredBy?: string;
   /** Why the answer failed. The details are the company's own words. */
@@ -24,6 +24,10 @@ export type Turn = {
 export type Chat = {
   id: string;
   title: string;
+  /** What it cost so far, with the answers that were replaced. Null if no price is known. */
+  cost_usd?: number | null;
+  /** True if a part of the cost is an estimate, or missing because its price is unknown. */
+  estimated?: boolean;
   /** Missing until the chat is opened. Only then does the server send them. */
   turns?: Turn[];
   /** Why the turns could not be loaded. */
@@ -52,6 +56,8 @@ type SavedTurn = {
   problem: string | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  cost_usd: number | null;
+  estimated: boolean;
 };
 
 // Remembered in this tab, so that a refresh shows the same chat again.
@@ -74,10 +80,6 @@ export function isChatOpen({ all, openId, list }: Chats): boolean {
   return all.some(({ id }) => id === openId) || (openId !== null && list === "loading");
 }
 
-function toApiError(error: unknown): ApiError {
-  return error instanceof ApiError ? error : new ApiError("interrupted");
-}
-
 function changeChat(id: string, change: (chat: Chat) => Partial<Chat>) {
   const chats = store.get();
   store.set({
@@ -90,6 +92,16 @@ function changeLastTurn(id: string, change: Partial<Turn>) {
   changeChat(id, ({ turns = [] }) => ({
     turns: turns.map((turn, index) => (index === turns.length - 1 ? { ...turn, ...change } : turn)),
   }));
+}
+
+/** Note what the last answer of a chat used, and add its cost to that of the chat. */
+function addUsage(id: string, usage: Usage) {
+  changeLastTurn(id, { usage });
+  changeChat(id, ({ cost_usd, estimated }) =>
+    usage.cost_usd == null
+      ? { estimated: true }
+      : { cost_usd: (cost_usd ?? 0) + usage.cost_usd, estimated: estimated || usage.estimated },
+  );
 }
 
 /** Get the list of chats from the server. */
@@ -134,7 +146,7 @@ async function loadTurns(id: string) {
 }
 
 function toTurn(saved: SavedTurn): Turn {
-  const { id, question, answer, input_tokens: input, output_tokens: output } = saved;
+  const { id, question, answer, input_tokens: input, output_tokens: output, cost_usd, estimated } = saved;
   const problem = saved.problem ?? (saved.status === "refused" ? "refused" : null);
   return {
     id,
@@ -143,7 +155,7 @@ function toTurn(saved: SavedTurn): Turn {
     model: { provider: saved.provider, id: saved.model, name: saved.model_name },
     // This tab is not receiving that answer, so nothing more will appear here.
     status: saved.status === "writing" ? "stopped" : saved.status,
-    usage: input !== null && output !== null ? { input, output } : undefined,
+    usage: input !== null && output !== null ? { input, output, cost_usd, estimated } : undefined,
     answeredBy: saved.answered_by ?? undefined,
     problem: problem ? { code: problem, details: "" } : undefined,
   };
@@ -200,6 +212,7 @@ async function answer(chat: Chat, turns: Turn[], key: string) {
   openChat(chatId);
 
   let text = "";
+  let hasUsage = false;
   try {
     await streamChat(
       {
@@ -216,7 +229,8 @@ async function answer(chat: Chat, turns: Turn[], key: string) {
           text += event.text;
           changeLastTurn(chatId, { answer: withoutThinking(text) });
         } else if (event.type === "usage") {
-          changeLastTurn(chatId, { usage: { input: event.input, output: event.output } });
+          hasUsage = true;
+          addUsage(chatId, event);
         } else if (event.reason === "refused") {
           // What was written before the refusal is incomplete and should not be used.
           const problem = { code: "refused", details: event.message };
@@ -237,6 +251,25 @@ async function answer(chat: Chat, turns: Turn[], key: string) {
     }
   } finally {
     requests.delete(chatId);
+    // An answer without an end has used something too. If nobody can tell what, that is all right.
+    if (!hasUsage && (text || request.signal.aborted)) loadMissingUsage(chatId, question_id).catch(() => {});
+  }
+}
+
+/** Ask the server what an answer used that was stopped or failed midway. */
+async function loadMissingUsage(chatId: string, turnId: string) {
+  // The server only writes it down when it notices that nobody listens any more.
+  for (const seconds of [1, 5]) {
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    const response = await callApi(`/api/conversations/${chatId}`);
+    const saved: SavedTurn[] = await response.json();
+
+    // In the meantime, the question may have been asked again, or another one.
+    const turn = store.get().all.find(({ id }) => id === chatId)?.turns?.at(-1);
+    if (turn?.id !== turnId || turn.status === "writing" || turn.usage) return;
+
+    const usage = saved.map(toTurn).find(({ id }) => id === turnId)?.usage;
+    if (usage) return addUsage(chatId, usage);
   }
 }
 
