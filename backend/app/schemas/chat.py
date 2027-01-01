@@ -1,23 +1,15 @@
 """Request models for the chat API."""
 
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import AfterValidator, BaseModel, Field
 
-from app.core.text import repair
 from app.llm.registry import ProviderId
+from app.schemas.text import AnyText, Name
 
-
-def _repair(value: Any) -> Any:
-    return repair(value) if isinstance(value, str) else value
-
-
-# Without the repair, half an emoji is refused with an error that repeats it, and can't be sent.
-Text = Annotated[str, BeforeValidator(_repair), Field(min_length=1)]
-
-# No company has longer names. The database could not even find a limit by a very long one.
-Name = Annotated[Text, Field(max_length=300)]
+# In letters, as many as the text of a file can have.
+LONGEST_QUESTION = 200_000
 
 
 class ChatRequest(BaseModel):
@@ -29,7 +21,17 @@ class ChatRequest(BaseModel):
 
     conversation_id: UUID
     question_id: UUID
-    question: Text
+    # May only be empty if something was added to the question. The endpoint checks its length,
+    # because the website has to tell this from other mistakes.
+    question: AnyText
     provider: ProviderId
     model: Name = Field(examples=["openai/gpt-oss-20b"])
     model_name: Name = Field(examples=["gpt-oss-20b"])
+    # What the user added to the question, in this order. Each of them only counts once.
+    attachment_ids: Annotated[
+        list[UUID], Field(max_length=10), AfterValidator(lambda ids: list(dict.fromkeys(ids)))
+    ] = []
+    # True if the user changed a question that was sent before. That deletes the questions below it,
+    # so the browser names those that the user has seen there.
+    is_edit: bool = False
+    later_question_ids: list[UUID] = []
