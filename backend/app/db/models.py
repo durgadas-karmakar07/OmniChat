@@ -37,6 +37,10 @@ class User(Base):
     # This is what identifies a user. An email address can move to another account.
     firebase_uid: Mapped[str] = mapped_column(unique=True)
     email: Mapped[str | None]
+    # Only what the user has chosen in this app. The website knows what the account says.
+    name: Mapped[str | None]
+    # A JPEG. Every request reads its user, but hardly any needs the photo, so it is left out.
+    photo: Mapped[bytes | None] = mapped_column(deferred=True, deferred_raiseload=True)
     created_at: Mapped[Moment]
 
 
@@ -100,6 +104,36 @@ class Message(Base):
     problem: Mapped[str | None]
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
+
+
+class Attachment(Base):
+    """A photo, a file or a page that a user added to a question."""
+
+    __tablename__ = "attachments"
+
+    id: Mapped[Id]
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # The question it belongs to. Empty until that question is sent.
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    # Its place among the attachments of the question, in the order the user chose.
+    position: Mapped[int] = mapped_column(server_default="0")
+    kind: Mapped[str]  # "photo", "file" or "link"
+    name: Mapped[str]
+    # Where a page is. Empty for photos and files.
+    address: Mapped[str | None]
+    # What is in a file or a page. The browser has read it. Empty for photos.
+    text: Mapped[str | None]
+    # A JPEG. Empty for files and pages.
+    photo: Mapped[bytes | None]
+    # How many bytes the text or the photo has.
+    size: Mapped[int]
+    # True if the text was too long, and only the first part of it is here.
+    is_cut: Mapped[bool]
+    created_at: Mapped[Moment]
 
 
 class Usage(Base):
