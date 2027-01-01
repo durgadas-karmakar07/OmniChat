@@ -31,9 +31,9 @@ const store = createStore<{ user: User | null | undefined }>(() => {
     const owner = sessionStorage.getItem(OWNER_NAME);
     if (owner && owner !== user?.uid) {
       // They signed out, here or in another tab. The next person must not find their keys
-      // and chats, so forget everything and start again.
+      // and chats, so forget everything and start again, without "#usage" in the address.
       sessionStorage.clear();
-      window.location.reload();
+      window.location.replace(window.location.pathname);
       return;
     }
     if (user) sessionStorage.setItem(OWNER_NAME, user.uid);
