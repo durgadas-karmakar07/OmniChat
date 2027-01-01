@@ -22,6 +22,10 @@ AN_HOUR_AGO = int(time.time()) - 3600
         ("DELETE", f"/api/conversations/{uuid4()}"),
         ("GET", "/api/models?provider=groq"),
         ("POST", "/api/chat/stream"),
+        ("GET", "/api/usage/summary?from=2026-12-01&to=2026-12-31&timezone=UTC"),
+        ("GET", "/api/usage/limits"),
+        ("GET", "/api/usage/account?provider=deepseek"),
+        ("GET", "/api/rates"),
     ],
 )
 def test_every_part_of_the_api_needs_a_token(api_address, method, path):

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from app.api.chat import router as chat_router
 from app.api.conversations import router as conversations_router
 from app.api.models import router as models_router
+from app.api.usage import router as usage_router
 from app.core.auth import get_current_user
 from app.core.config import settings
 from app.db.session import engine, update_tables
@@ -45,7 +46,7 @@ app.add_middleware(
 )
 
 # Everything under /api is only for people who have signed in.
-for router in (chat_router, conversations_router, models_router):
+for router in (chat_router, conversations_router, models_router, usage_router):
     app.include_router(router, dependencies=[Depends(get_current_user)])
 
 
