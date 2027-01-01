@@ -4,6 +4,7 @@ A local server plays the companies. Its headers and numbers look like those in t
 """
 
 import asyncio
+import base64
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,11 +12,16 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+import anthropic
+import openai
 import pytest
-from fastapi import Response
+from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
-from tests.helpers import Browser, read_events, read_limits
+from app.api import chat
+from app.llm.anthropic_adapter import _to_claude
+from app.llm.openai_compat import _to_openai
+from tests.helpers import JPEG, Browser, read_events, read_limits
 
 KEY_TEXT = "test-key-0123456789"
 KEY = {"X-Provider-Key": KEY_TEXT}
@@ -563,6 +569,23 @@ def test_a_strange_name_of_a_model_is_not_saved(sign_in, company, name):
     assert (model["model"], model["name"]) == ("claude-opus-5-6", "Demo One")
 
 
+@pytest.mark.parametrize("provider", ["groq", "gemini", "anthropic"])
+def test_an_error_does_not_repeat_the_photo(sign_in, company, provider):
+    photo = base64.b64encode(JPEG * 20).decode()
+    message = f"Invalid value: 'data:image/jpeg;base64,{photo}'. Send another one."
+    company.reply = JSONResponse({"error": {"message": message}}, status_code=400)
+    browser = sign_in()
+
+    response = browser.ask(
+        uuid4(), "Look", provider=provider, attachment_ids=[browser.add("photo")]
+    )
+
+    assert response.json()["detail"] == {
+        "code": "bad_request",
+        "message": "Invalid value: 'the photo'. Send another one.",
+    }
+
+
 def test_a_refusal_of_claude_does_not_repeat_the_key(sign_in, company):
     details = {"type": "refusal", "category": "cyber", "explanation": f"Not with {KEY_TEXT}."}
     company.reply = stream(
@@ -827,3 +850,153 @@ def test_a_key_that_cannot_be_sent(sign_in, company):
         assert response.json() == {"detail": {"code": "invalid_key", "message": ""}}
     assert [turn["problem"] for turn in browser.turns(chat_id)] == ["invalid_key"] * 2
     assert len(company.requests) == asked_before
+
+
+# Photos
+
+
+@pytest.mark.parametrize(
+    "provider",
+    ["anthropic", "openai", "gemini", "groq", "mistral", "deepseek", "grok", "openrouter"],
+)
+def test_photos_in_the_format_of_each_company(sign_in, company, provider):
+    browser, chat_id, bodies = sign_in(), uuid4(), []
+    hello = {"input_tokens": 9, "output_tokens": 1}
+    reply = claude_answer(hello, hello) if provider == "anthropic" else answer()
+
+    async def listen(scope: Any, receive: Any, send: Any) -> None:
+        bodies.append(await Request(scope, receive).json())
+        await reply(scope, receive, send)
+
+    company.reply = listen
+    photos = [browser.add("photo"), browser.add("photo")]
+
+    browser.ask(chat_id, "", provider=provider, attachment_ids=photos)
+    browser.ask(chat_id, "And now?", provider=provider, attachment_ids=[browser.add("photo")])
+    browser.ask(chat_id, "Thanks", provider=provider)
+
+    data = base64.b64encode(JPEG).decode()
+    if provider == "anthropic":
+        source = {"type": "base64", "media_type": "image/jpeg", "data": data}
+        photo = {"type": "image", "source": source}
+    else:
+        photo = {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}}
+    text = {"type": "text", "text": "And now?"}
+    assert bodies[-1]["messages"] == [
+        # There is no empty text here, because Claude would refuse it.
+        {"role": "user", "content": [photo, photo]},
+        {"role": "assistant", "content": "Hello"},
+        {"role": "user", "content": [photo, text] if provider == "anthropic" else [text, photo]},
+        {"role": "assistant", "content": "Hello"},
+        # Without photos, everything is as simple as before.
+        {"role": "user", "content": "Thanks"},
+    ]
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_requests_are_the_same_as_those_of_the_sdk(company, pretend_server, provider):
+    """The adapters write the body themselves, and keep no photo while the answer is written."""
+    requests, address = [], pretend_server[1]
+
+    async def listen(scope: Any, receive: Any, send: Any) -> None:
+        request = Request(scope, receive)
+        requests.append(
+            (request.url.path, request.url.query, request.headers, await request.body())
+        )
+        await (claude_answer({}, {}) if provider == "anthropic" else answer())(scope, receive, send)
+
+    company.reply = listen
+    messages = [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": 'Nam\u00e1ste "\U0001f600"\n\u2028', "photos": [JPEG, JPEG]},
+        {"role": "assistant", "content": "Hello"},
+        {"role": "user", "content": "And now?"},
+    ]
+
+    async def ask_with_the_sdk() -> None:
+        if provider == "anthropic":
+            async with anthropic.AsyncAnthropic(api_key=KEY_TEXT, base_url=address) as client:
+                await client.beta.messages.create(
+                    model="demo-1",
+                    max_tokens=64_000,
+                    system="Be brief.",
+                    messages=list(map(_to_claude, messages[1:])),
+                    stream=True,
+                    fallbacks="default",
+                    betas=["server-side-fallback-2026-07-01"],
+                )
+        else:
+            async with openai.AsyncOpenAI(api_key=KEY_TEXT, base_url=address) as client:
+                await client.chat.completions.create(
+                    model="demo-1",
+                    messages=list(map(_to_openai, messages)),
+                    stream=True,
+                    stream_options={"include_usage": True},
+                )
+
+    async def ask_with_the_adapter() -> None:
+        adapter = await chat.get_adapter(provider)
+        async for _ in await adapter.stream("demo-1", messages, KEY_TEXT):
+            assert messages[1]["photos"] == [b"", b""]
+
+    asyncio.run(ask_with_the_sdk())
+    asyncio.run(ask_with_the_adapter())
+
+    expected, sent = requests
+    assert sent == expected
+
+
+def test_groq_takes_three_photos(sign_in, company):
+    browser, bodies = sign_in(), []
+
+    async def listen(scope: Any, receive: Any, send: Any) -> None:
+        bodies.append(await Request(scope, receive).json())
+        await answer()(scope, receive, send)
+
+    company.reply = listen
+    ids = [browser.add("photo", f"{number}.jpg") for number in range(5)]
+
+    browser.ask(uuid4(), "Look", attachment_ids=ids)
+
+    text, *photos = bodies[0]["messages"][0]["content"]
+    assert len(photos) == 3
+    assert '"0.jpg"' in text["text"] and '"1.jpg"' in text["text"] and "2.jpg" not in text["text"]
+
+
+@pytest.mark.parametrize(
+    ("provider", "entry", "expected"),
+    [
+        ("anthropic", {"capabilities": {"image_input": {"supported": True}}}, True),
+        ("anthropic", {"capabilities": {"image_input": {"supported": False}}}, False),
+        ("anthropic", {"capabilities": None}, None),
+        ("grok", {"input_modalities": ["text", "image"]}, True),
+        ("openrouter", {"architecture": {"input_modalities": ["text"]}}, False),
+        ("openrouter", {"architecture": {"input_modalities": ["image", "text"]}}, True),
+        ("openrouter", {"architecture": "strange"}, None),
+        ("mistral", {"capabilities": {"completion_chat": True, "vision": True}}, True),
+        ("mistral", {"capabilities": {"vision": "maybe"}}, None),
+        ("groq", {}, None),
+        # These are in the list that the prices come from.
+        ("groq", {"id": "blind-1"}, False),
+        ("openai", {"id": "gpt-6-luna-2026-01-31"}, True),
+        # But what the company says itself counts more.
+        ("groq", {"id": "blind-1", "input_modalities": ["text", "image"]}, True),
+    ],
+)
+def test_which_models_can_see(sign_in, company, provider, entry, expected):
+    entry = {"id": "some-model", "display_name": "Some Model", "type": "model"} | entry
+    browser = sign_in()
+    company.reply = JSONResponse({"data": [entry], "models": [entry], "has_more": False})
+
+    [model] = browser.get(f"/api/models?provider={provider}", headers=KEY).json()
+
+    assert model["sees_photos"] is expected
+    if expected is False:
+        # The server remembers it, and does not even ask.
+        asked_before = len(company.requests)
+        photo = browser.add("photo")
+        response = browser.ask(
+            uuid4(), "Look", provider=provider, model=entry["id"], attachment_ids=[photo]
+        )
+        assert response.json()["detail"]["code"] == "no_photos"
+        assert len(company.requests) == asked_before
