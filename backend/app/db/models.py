@@ -2,9 +2,11 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated, ClassVar
+from decimal import Decimal
+from typing import Annotated, Any, ClassVar
 
 from sqlalchemy import DateTime, ForeignKey, Index, MetaData, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 Id = Annotated[uuid.UUID, mapped_column(primary_key=True, default=uuid.uuid4)]
@@ -98,3 +100,50 @@ class Message(Base):
     problem: Mapped[str | None]
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
+
+
+class Usage(Base):
+    """What one answer used and cost. This stays when the answer or its chat is deleted."""
+
+    __tablename__ = "usage"
+    # For adding up what a user spent during some days.
+    __table_args__ = (Index("ix_usage_user_id_created_at", "user_id", "created_at"),)
+
+    id: Mapped[Id]
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # These two become empty when the chat is deleted, or when the answer is replaced.
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="SET NULL"), index=True
+    )
+    answer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), unique=True
+    )
+    created_at: Mapped[Moment]
+    # The model that wrote the answer, even if the user had chosen a different one.
+    provider: Mapped[str]
+    model: Mapped[str]
+    model_name: Mapped[str]
+    input_tokens: Mapped[int]
+    # How many of the input tokens came out of the provider's cache, at a lower price.
+    cached_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    # In US dollars. Empty if nobody knows the price of the model.
+    cost_usd: Mapped[Decimal | None]
+    # True if the provider did not say how many tokens it counted, so they are our own guess.
+    estimated: Mapped[bool]
+
+
+class Limits(Base):
+    """How much of a model a user may still use, as the provider reported it last."""
+
+    __tablename__ = "limits"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(primary_key=True)
+    model: Mapped[str] = mapped_column(primary_key=True)
+    model_name: Mapped[str]
+    seen_at: Mapped[Moment]
+    # A list of the Limit objects in app/usage/limits.py.
+    limits: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
